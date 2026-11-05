@@ -1,0 +1,12 @@
+{
+  "name": "ticket-watch-push",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vercel serverless functions that send Campus Ticket Watch push alerts via the FCM HTTP v1 API.",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "firebase-admin": "14.5.0",
+    "geofire-common": "6.0.0"
+  }
+}

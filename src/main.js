@@ -3,6 +3,7 @@ import { isConfigured } from './firebase.js';
 import * as authApi from './auth.js';
 import * as reportsApi from './reports.js';
 import { registerServiceWorker } from './pwa.js';
+import { initAlertsPanel, alertsSignedIn, alertsSigningOut } from './alertsPanel.js';
 import { REPORT_TYPES, REPORT_TTL_MS, COOLDOWN_MS, NOTE_MAX } from './config.js';
 import { $, el, toast, timeAgo, formatDuration, friendlyError } from './ui.js';
 import {
@@ -51,6 +52,7 @@ if (!isConfigured) {
 function start() {
   wireAccount();
   wireReportForm();
+  initAlertsPanel({ onAlertTap: (id) => setTimeout(() => openReportPopup(id), 800) });
   setInterval(renderReports, 60 * 1000); // drop expired pins, refresh "x min ago"
 
   api.watchAuth(async (user) => {
@@ -83,7 +85,7 @@ function start() {
       },
     );
     api.getLastReportAt(user.uid).then((t) => (lastReportAt = t)).catch(() => {});
-    document.dispatchEvent(new CustomEvent('ctw:signed-in', { detail: user }));
+    alertsSignedIn(user);
   });
 }
 
@@ -103,7 +105,7 @@ function wireAccount() {
   $('#account-close').addEventListener('click', () => $('#account-sheet').close());
   $('#signout-btn').addEventListener('click', async () => {
     $('#account-sheet').close();
-    document.dispatchEvent(new CustomEvent('ctw:signing-out'));
+    await alertsSigningOut();
     await api.signOut();
     toast('Signed out');
   });
