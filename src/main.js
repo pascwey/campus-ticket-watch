@@ -1,8 +1,38 @@
 import './style.css';
 import { isConfigured } from './firebase.js';
 import { $, toast, friendlyError } from './ui.js';
+import {
+  createMap, onMapTap, isInArea, setDraftPin, clearDraftPin,
+  flyToCampus, getPosition, showMe,
+} from './map.js';
 
 let currentUser = null;
+
+createMap($('#map'));
+$('#campus-btn').addEventListener('click', flyToCampus);
+$('#locate-btn').addEventListener('click', async () => {
+  try {
+    showMe(await getPosition());
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+onMapTap((latlng) => {
+  if (!currentUser) return;
+  if (!isInArea(latlng)) {
+    toast('That spot is too far from campus.');
+    return;
+  }
+  setDraftPin(latlng);
+  openReportForm(latlng);
+});
+
+function openReportForm(latlng) {
+  // Filled in with the reporting step.
+  console.log('report at', latlng);
+  setTimeout(clearDraftPin, 1500);
+}
 
 if (!isConfigured) {
   $('#setup').hidden = false;
