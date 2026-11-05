@@ -61,6 +61,54 @@ export function pinIcon({ color, emoji, extraClass = '' }) {
   return L.divIcon({ html, className: '', iconSize: [36, 36], iconAnchor: [3, 36], popupAnchor: [15, -34] });
 }
 
+// ---- Report markers, keyed by report id ----
+const reportMarkers = new Map(); // id -> { marker, iconKey }
+
+/** Add or update a marker. `buildPopup` is called each time the popup opens/refreshes. */
+export function upsertReportMarker(id, { lat, lng }, iconOpts, buildPopup) {
+  const iconKey = JSON.stringify(iconOpts);
+  let entry = reportMarkers.get(id);
+  if (!entry) {
+    const marker = L.marker([lat, lng], { icon: pinIcon(iconOpts), riseOnHover: true })
+      .bindPopup(buildPopup, { maxWidth: 280, autoPanPadding: [16, 70] })
+      .addTo(map);
+    entry = { marker, iconKey, buildPopup };
+    reportMarkers.set(id, entry);
+    return entry.marker;
+  }
+  if (entry.iconKey !== iconKey) {
+    entry.marker.setIcon(pinIcon(iconOpts));
+    entry.iconKey = iconKey;
+  }
+  entry.marker.setLatLng([lat, lng]);
+  entry.buildPopup = buildPopup;
+  entry.marker.getPopup().setContent(buildPopup); // re-renders if open
+  return entry.marker;
+}
+
+export function removeReportMarker(id) {
+  const entry = reportMarkers.get(id);
+  if (entry) entry.marker.remove();
+  reportMarkers.delete(id);
+}
+
+export function reportMarkerIds() {
+  return [...reportMarkers.keys()];
+}
+
+export function openReportPopup(id) {
+  const entry = reportMarkers.get(id);
+  if (!entry) return false;
+  map.flyTo(entry.marker.getLatLng(), Math.max(map.getZoom(), 17), { duration: 0.6 });
+  setTimeout(() => entry.marker.openPopup(), 650);
+  return true;
+}
+
+export function refreshOpenPopup(id) {
+  const entry = reportMarkers.get(id);
+  if (entry?.marker.isPopupOpen()) entry.marker.getPopup().setContent(entry.buildPopup);
+}
+
 export function setDraftPin(latlng) {
   clearDraftPin();
   draftMarker = L.marker(latlng, {

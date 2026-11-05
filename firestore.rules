@@ -1,0 +1,102 @@
+rules_version = '2';
+
+// Campus Ticket Watch security rules.
+// - Signed-in users can read all reports.
+// - Users can only create reports as themselves, max 1 per 5 minutes.
+// - Only the owner can delete a report. Anyone signed in can confirm ("Still here") once.
+// - Private per-user docs (rate limit, alert settings) are owner-only.
+// The Vercel push function uses the Admin SDK, which bypasses these rules.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isUser(uid) { return signedIn() && request.auth.uid == uid; }
+
+    function inArea(lat, lng) {
+      return lat is number && lng is number
+        && lat > 42.55 && lat < 42.8
+        && lng > 21.05 && lng < 21.35;
+    }
+
+    function notExpired(report) {
+      return report.createdAt > request.time - duration.value(2, 'h');
+    }
+
+    // ---------- Reports ----------
+    match /reports/{reportId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'type', 'note', 'lat', 'lng', 'createdAt', 'confirmCount'])
+        && request.resource.data.keys().hasAll(['uid', 'type', 'note', 'lat', 'lng', 'createdAt', 'confirmCount'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.type in ['enforcement', 'tickets', 'clear']
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 80
+        && inArea(request.resource.data.lat, request.resource.data.lng)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.confirmCount == 0
+        // Must be written in the same batch as the rate-limit doc (see /limits).
+        && getAfter(/databases/$(database)/documents/limits/$(request.auth.uid)).data.lastReportAt == request.time
+        && getAfter(/databases/$(database)/documents/limits/$(request.auth.uid)).data.lastReportId == reportId;
+
+      // "Still here": +1 to the counter, only together with a new confirms/{uid} doc.
+      allow update: if signedIn()
+        && resource.data.uid != request.auth.uid
+        && notExpired(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmCount', 'lastConfirmedAt'])
+        && request.resource.data.confirmCount == resource.data.confirmCount + 1
+        && request.resource.data.lastConfirmedAt == request.time
+        && !exists(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid));
+
+      allow delete: if isUser(resource.data.uid);
+
+      match /confirms/{uid} {
+        allow read: if signedIn();
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.confirmCount
+             == get(/databases/$(database)/documents/reports/$(reportId)).data.confirmCount + 1;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- Rate limit: 1 report per user per 5 minutes ----------
+    match /limits/{uid} {
+      allow read: if isUser(uid);
+      allow create, update: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['lastReportAt', 'lastReportId'])
+        && request.resource.data.lastReportAt == request.time
+        && request.resource.data.lastReportId is string
+        // Only alongside creating that brand-new report, owned by this user.
+        && !exists(/databases/$(database)/documents/reports/$(request.resource.data.lastReportId))
+        && getAfter(/databases/$(database)/documents/reports/$(request.resource.data.lastReportId)).data.uid == request.auth.uid
+        && (resource == null || resource.data.lastReportAt < request.time - duration.value(5, 'm'));
+      allow delete: if false; // deleting it would reset the limit
+    }
+
+    // ---------- Push alert settings (private) ----------
+    match /subscribers/{uid} {
+      allow read, delete: if isUser(uid);
+      allow create, update: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['lat', 'lng', 'geohash', 'radius', 'tokens', 'updatedAt'])
+        && inArea(request.resource.data.lat, request.resource.data.lng)
+        && request.resource.data.geohash is string
+        && request.resource.data.geohash.size() <= 12
+        && request.resource.data.radius is int
+        && request.resource.data.radius >= 100
+        && request.resource.data.radius <= 3000
+        && request.resource.data.tokens is list
+        && request.resource.data.tokens.size() <= 10
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
