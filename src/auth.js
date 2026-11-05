@@ -7,14 +7,13 @@ import {
   signOut as fbSignOut,
 } from 'firebase/auth';
 import { auth } from './firebase.js';
+import { isIOS, isStandalone } from './pwa.js';
 
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: 'select_account' });
 
 // Installed iOS web apps can't open popups reliably, so they use a redirect.
-const isStandaloneIOS =
-  /iphone|ipad|ipod/i.test(navigator.userAgent) &&
-  (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches);
+const isStandaloneIOS = isIOS && isStandalone;
 
 export async function signIn() {
   if (isStandaloneIOS) return signInWithRedirect(auth, provider);

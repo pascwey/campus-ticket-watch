@@ -1,5 +1,8 @@
 import './style.css';
 import { isConfigured } from './firebase.js';
+import * as authApi from './auth.js';
+import * as reportsApi from './reports.js';
+import { registerServiceWorker } from './pwa.js';
 import { REPORT_TYPES, REPORT_TTL_MS, COOLDOWN_MS, NOTE_MAX } from './config.js';
 import { $, el, toast, timeAgo, formatDuration, friendlyError } from './ui.js';
 import {
@@ -8,7 +11,7 @@ import {
 } from './map.js';
 
 let currentUser = null;
-let api = null;            // lazily-loaded Firebase modules (auth + reports)
+const api = { ...authApi, ...reportsApi };
 let reports = [];
 let unsubscribeReports = null;
 let lastReportAt = 0;      // ms; mirrors limits/{uid}.lastReportAt
@@ -37,15 +40,15 @@ onMapTap((latlng) => {
   openReportForm(latlng);
 });
 
+registerServiceWorker();
+
 if (!isConfigured) {
   $('#setup').hidden = false;
 } else {
   start();
 }
 
-async function start() {
-  const [auth, rep] = await Promise.all([import('./auth.js'), import('./reports.js')]);
-  api = { ...auth, ...rep };
+function start() {
   wireAccount();
   wireReportForm();
   setInterval(renderReports, 60 * 1000); // drop expired pins, refresh "x min ago"
@@ -187,7 +190,7 @@ function updateCooldown() {
 // ---------------- Rendering reports ----------------
 function renderReports() {
   const now = Date.now();
-  const live = reports.filter((r) => !api?.isExpired(r, now));
+  const live = reports.filter((r) => !api.isExpired(r, now));
   const liveIds = new Set(live.map((r) => r.id));
   for (const id of reportMarkerIds()) if (!liveIds.has(id)) removeReportMarker(id);
 
