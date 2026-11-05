@@ -98,7 +98,7 @@ async function sendAlerts(reportId, report) {
       messages.push({
         token,
         // Data-only: the service worker builds the notification itself.
-        data: { title: `${t.emoji} ${t.label}`, body, reportId, type: report.type, url: `/?report=${reportId}` },
+        data: { title: t.label, body, reportId, type: report.type, url: `/?report=${reportId}` },
         webpush: { headers: { Urgency: 'high', TTL: '1800' } },
       });
       owners.push([uid, token]);

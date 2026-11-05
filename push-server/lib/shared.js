@@ -4,9 +4,9 @@ import { Timestamp } from 'firebase-admin/firestore';
 export const REPORT_TTL_MS = 2 * 60 * 60 * 1000;
 export const MAX_ALERT_RADIUS_M = 3000;
 export const REPORT_TYPES = {
-  enforcement: { label: 'Enforcement here now', emoji: '🚨' },
-  tickets: { label: 'Tickets on cars', emoji: '🎫' },
-  clear: { label: 'Looks clear', emoji: '✅' },
+  enforcement: { label: 'Enforcement here now' },
+  tickets: { label: 'Tickets on cars' },
+  clear: { label: 'Looks clear' },
 };
 
 export class HttpError extends Error {

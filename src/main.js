@@ -4,21 +4,23 @@ import * as authApi from './auth.js';
 import * as reportsApi from './reports.js';
 import { registerServiceWorker } from './pwa.js';
 import { initAlertsPanel, alertsSignedIn, alertsSigningOut } from './alertsPanel.js';
-import { REPORT_TYPES, REPORT_TTL_MS, COOLDOWN_MS, NOTE_MAX } from './config.js';
-import { $, el, toast, timeAgo, formatDuration, friendlyError } from './ui.js';
+import { CAMPUS, REPORT_TYPES, REPORT_TTL_MS, COOLDOWN_MS, FRESH_MS, NOTE_MAX } from './config.js';
+import { $, toast, timeAgo, formatDuration, friendlyError } from './ui.js';
 import {
-  createMap, onMapTap, isInArea, setDraftPin, clearDraftPin, flyToCampus, getPosition, showMe,
-  upsertReportMarker, removeReportMarker, reportMarkerIds, openReportPopup, refreshOpenPopup,
+  createMap, onMapTap, isInArea, setDraftPin, clearDraftPin, flyToCampus, flyTo, getPosition, showMe,
+  upsertReportMarker, removeReportMarker, reportMarkerIds,
 } from './map.js';
 
-let currentUser = null;
 const api = { ...authApi, ...reportsApi };
-let reports = [];
+
+let currentUser = null;
+let reports = [];            // live reports, newest first
 let unsubscribeReports = null;
-let lastReportAt = 0;      // ms; mirrors limits/{uid}.lastReportAt
+let lastReportAt = 0;        // ms; mirrors limits/{uid}.lastReportAt
 let draftLatLng = null;
+let selectedId = null;
 const confirmed = new Set(); // report ids this user already confirmed
-const deepLinkId = new URLSearchParams(location.search).get('report');
+let pendingDeepLink = new URLSearchParams(location.search).get('report');
 
 // ---------------- Map ----------------
 createMap($('#map'));
@@ -33,10 +35,8 @@ $('#locate-btn').addEventListener('click', async () => {
 
 onMapTap((latlng) => {
   if (!currentUser) return;
-  if (!isInArea(latlng)) {
-    toast('That spot is too far from campus.');
-    return;
-  }
+  if (selectedId) return selectReport(null); // first tap just closes the details card
+  if (!isInArea(latlng)) return toast('Reports are limited to about 3 km around campus.');
   setDraftPin(latlng);
   openReportForm(latlng);
 });
@@ -56,32 +56,40 @@ function start() {
   }
   wireAccount();
   wireReportForm();
-  initAlertsPanel({ onAlertTap: (id) => setTimeout(() => openReportPopup(id), 800) });
-  setInterval(renderReports, 60 * 1000); // drop expired pins, refresh "x min ago"
+  wireDetail();
+  initAlertsPanel({ onAlertTap: (id) => selectReport(id, { fly: true }) });
+  $('#status-main').addEventListener('click', () => reports[0] && selectReport(reports[0].id, { fly: true }));
+  setInterval(render, 30 * 1000); // expire pins, refresh "x min ago"
 
-  api.watchAuth(async (user) => {
+  api.watchAuth((user) => {
     currentUser = user;
     const signedIn = Boolean(user);
     $('#signin').hidden = signedIn;
     $('#account-btn').hidden = !signedIn;
     $('#alerts-btn').hidden = !signedIn;
-    $('#hint').hidden = !signedIn;
+    $('#status').hidden = !signedIn;
 
-    if (unsubscribeReports) unsubscribeReports();
+    unsubscribeReports?.();
     unsubscribeReports = null;
     reports = [];
     confirmed.clear();
-    renderReports();
+    selectReport(null);
+    render();
     if (!user) return;
 
-    $('#avatar').src = user.photoURL || '/icons/icon-192.png';
-    $('#account-name').textContent = user.displayName || user.email || 'you';
+    const name = user.displayName || user.email || '';
+    $('#avatar-initial').textContent = (name.trim()[0] || '?').toUpperCase();
+    $('#account-name').textContent = [user.displayName, user.email].filter(Boolean).join(' · ');
 
     unsubscribeReports = api.watchReports(
       (list) => {
         reports = list;
-        renderReports();
-        if (deepLinkId && openReportPopup(deepLinkId)) history.replaceState(null, '', location.pathname);
+        render();
+        if (pendingDeepLink && reports.some((r) => r.id === pendingDeepLink)) {
+          selectReport(pendingDeepLink, { fly: true });
+          pendingDeepLink = null;
+          history.replaceState(null, '', location.pathname);
+        }
       },
       (err) => {
         console.error('Reports listener failed:', err);
@@ -130,7 +138,8 @@ function wireReportForm() {
   const form = $('#report-form');
   const note = $('#note');
 
-  note.addEventListener('input', () => ($('#note-count').textContent = note.value.length));
+  note.addEventListener('input', () => ($('#note-count').textContent = `${note.value.length}/${NOTE_MAX}`));
+  form.addEventListener('change', updateSubmitState);
   $('#report-cancel').addEventListener('click', () => sheet.close());
   sheet.addEventListener('close', () => {
     clearDraftPin();
@@ -141,13 +150,9 @@ function wireReportForm() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const type = form.elements.type.value;
+    if (!type) return;
     const errorEl = $('#report-error');
     errorEl.hidden = true;
-    if (!type) {
-      errorEl.textContent = 'Pick what you saw.';
-      errorEl.hidden = false;
-      return;
-    }
     const submit = $('#report-submit');
     submit.disabled = true;
     submit.textContent = 'Posting…';
@@ -155,7 +160,7 @@ function wireReportForm() {
       await api.createReport({ type, note: note.value.slice(0, NOTE_MAX), ...draftLatLng });
       lastReportAt = Date.now();
       sheet.close();
-      toast('Report posted. Students nearby will get an alert.');
+      toast('Posted. Students nearby will be alerted.');
     } catch (err) {
       console.error('createReport failed:', err);
       errorEl.textContent = friendlyError(err);
@@ -163,122 +168,181 @@ function wireReportForm() {
       if (err.code === 'permission-denied') api.getLastReportAt(currentUser.uid).then((t) => (lastReportAt = t));
     } finally {
       submit.textContent = 'Post report';
-      updateCooldown();
+      updateSubmitState();
     }
   });
 }
 
-function openReportForm(latlng) {
-  draftLatLng = { lat: latlng.lat, lng: latlng.lng };
-  const form = $('#report-form');
-  form.reset();
-  $('#note-count').textContent = '0';
-  $('#report-error').hidden = true;
-  $('#report-sheet').showModal();
-  updateCooldown();
-  clearInterval(cooldownTimer);
-  cooldownTimer = setInterval(updateCooldown, 1000);
+function distanceM(a, b) {
+  const R = 6371000, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-function updateCooldown() {
+function openReportForm(latlng) {
+  draftLatLng = { lat: latlng.lat, lng: latlng.lng };
+  $('#report-form').reset();
+  $('#note-count').textContent = `0/${NOTE_MAX}`;
+  $('#report-error').hidden = true;
+  const d = distanceM(draftLatLng, CAMPUS);
+  $('#report-where').textContent = d < 150 ? 'On campus' : `${d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m'} from campus`;
+  $('#report-sheet').showModal();
+  updateSubmitState();
+  clearInterval(cooldownTimer);
+  cooldownTimer = setInterval(updateSubmitState, 1000);
+}
+
+function updateSubmitState() {
   const left = lastReportAt + COOLDOWN_MS - Date.now();
   const waiting = left > 0;
-  $('#report-submit').disabled = waiting;
+  const hasType = Boolean($('#report-form').elements.type.value);
+  $('#report-submit').disabled = waiting || !hasType;
   $('#cooldown').hidden = !waiting;
   if (waiting) {
     const s = Math.ceil(left / 1000);
-    $('#cooldown').textContent = `You can post again in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} (1 report every 5 minutes).`;
-  } else {
-    clearInterval(cooldownTimer);
+    $('#cooldown').textContent = `You can post again in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
 }
 
-// ---------------- Rendering reports ----------------
-function renderReports() {
+// ---------------- Status + markers ----------------
+function liveReports() {
   const now = Date.now();
-  const live = reports.filter((r) => !api.isExpired(r, now));
+  return reports.filter((r) => !api.isExpired(r, now));
+}
+
+function render() {
+  const now = Date.now();
+  const live = liveReports();
   const liveIds = new Set(live.map((r) => r.id));
   for (const id of reportMarkerIds()) if (!liveIds.has(id)) removeReportMarker(id);
 
-  // Oldest first so the newest pins are drawn on top.
-  for (const r of [...live].reverse()) {
+  for (const r of [...live].reverse()) { // oldest first so newest draw on top
     const t = REPORT_TYPES[r.type] || REPORT_TYPES.enforcement;
-    const classes = [];
-    if (r.uid === currentUser?.uid) classes.push('mine');
-    if (now - r.createdAt > 60 * 60 * 1000) classes.push('old');
-    upsertReportMarker(
-      r.id,
-      r,
-      { color: t.color, emoji: t.emoji, extraClass: classes.join(' ') },
-      () => buildPopup(r),
-    );
+    const age = now - r.createdAt;
+    const classes = [age < FRESH_MS && 'fresh', age > 60 * 60 * 1000 && 'old', r.id === selectedId && 'selected']
+      .filter(Boolean).join(' ');
+    upsertReportMarker(r.id, r, { color: t.color, classes, title: t.label }, (id) => selectReport(id));
+  }
+
+  renderStatus(live);
+  if (selectedId) {
+    if (liveIds.has(selectedId)) renderDetail();
+    else selectReport(null);
   }
 }
 
-function buildPopup(r) {
+function renderStatus(live) {
+  const latest = live[0];
+  const dot = $('#status-dot');
+  $('#status-chevron').toggleAttribute('hidden', !latest); // SVG has no .hidden property
+  $('#status-main').disabled = !latest;
+  if (!latest) {
+    dot.className = 'dot neutral';
+    $('#status-title').textContent = 'No reports in the last 2 hours';
+    $('#status-sub').textContent = 'Tap the map to report what you see';
+    return;
+  }
+  const t = REPORT_TYPES[latest.type] || REPORT_TYPES.enforcement;
+  dot.className = 'dot';
+  dot.style.setProperty('--c', t.color);
+  $('#status-title').textContent = `${t.status} · ${timeAgo(latest.createdAt)}`;
+  $('#status-sub').textContent =
+    live.length === 1 ? '1 active report · tap the map to add one' : `${live.length} active reports · tap the map to add one`;
+}
+
+// ---------------- Details card ----------------
+let deleteArmedTimer = null;
+
+function wireDetail() {
+  $('#detail-close').addEventListener('click', () => selectReport(null));
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && selectedId && selectReport(null));
+
+  $('#detail-confirm').addEventListener('click', async () => {
+    const id = selectedId;
+    const btn = $('#detail-confirm');
+    btn.disabled = true;
+    try {
+      await api.confirmReport(id);
+      confirmed.add(id);
+      toast('Thanks for confirming');
+    } catch (err) {
+      console.error('confirm failed:', err);
+      if (err.code === 'permission-denied') confirmed.add(id); // almost always "already confirmed"
+      toast(err.code === 'permission-denied' ? 'You already confirmed this one' : friendlyError(err));
+    }
+    renderDetail();
+  });
+
+  $('#detail-delete').addEventListener('click', async () => {
+    const btn = $('#detail-delete');
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed');
+      btn.textContent = 'Tap again to delete';
+      clearTimeout(deleteArmedTimer);
+      deleteArmedTimer = setTimeout(disarmDelete, 3000);
+      return;
+    }
+    disarmDelete();
+    btn.disabled = true;
+    try {
+      await api.deleteReport(selectedId);
+      selectReport(null);
+      toast('Report deleted');
+    } catch (err) {
+      btn.disabled = false;
+      toast(friendlyError(err));
+    }
+  });
+}
+
+function disarmDelete() {
+  clearTimeout(deleteArmedTimer);
+  const btn = $('#detail-delete');
+  btn.classList.remove('armed');
+  btn.textContent = 'Delete';
+}
+
+function selectReport(id, { fly = false } = {}) {
+  const prev = selectedId;
+  selectedId = id && reports.some((r) => r.id === id) ? id : null;
+  $('#detail').hidden = !selectedId;
+  $('#status').hidden = Boolean(selectedId) || !currentUser;
+  disarmDelete();
+  if (selectedId) {
+    const r = reports.find((x) => x.id === selectedId);
+    if (fly) flyTo(r);
+    renderDetail();
+    if (!confirmed.has(selectedId) && r.uid !== currentUser?.uid) {
+      api.hasConfirmed(selectedId).then((yes) => {
+        if (yes) { confirmed.add(r.id); if (selectedId === r.id) renderDetail(); }
+      }).catch(() => {});
+    }
+  }
+  if (prev !== selectedId) render();
+}
+
+function renderDetail() {
+  const r = reports.find((x) => x.id === selectedId);
+  if (!r) return;
   const t = REPORT_TYPES[r.type] || REPORT_TYPES.enforcement;
   const mine = r.uid === currentUser?.uid;
   const expiresIn = REPORT_TTL_MS - (Date.now() - r.createdAt);
 
-  const meta = [`${timeAgo(r.createdAt)}`, `expires in ${formatDuration(expiresIn)}`];
-  const confirmLine = r.confirmCount
-    ? `👍 ${r.confirmCount} ${r.confirmCount === 1 ? 'person says' : 'people say'} still here` +
-      (r.lastConfirmedAt ? ` · last ${timeAgo(r.lastConfirmedAt)}` : '')
-    : null;
+  $('#detail-dot').style.setProperty('--c', t.color);
+  $('#detail-title').textContent = t.label;
+  $('#detail-note').textContent = r.note ? `“${r.note}”` : '';
 
-  const buttons = el('div', { class: 'row' });
-  if (mine) {
-    buttons.append(
-      el('button', {
-        class: 'btn small danger', type: 'button',
-        onclick: async (e) => {
-          if (!confirm('Delete your report?')) return;
-          e.currentTarget.disabled = true;
-          try {
-            await api.deleteReport(r.id);
-            toast('Report deleted');
-          } catch (err) {
-            toast(friendlyError(err));
-          }
-        },
-      }, 'Delete'),
-    );
-  } else {
-    const already = confirmed.has(r.id);
-    const btn = el('button', {
-      class: 'btn small primary', type: 'button', disabled: already || r.pending,
-      onclick: async () => {
-        btn.disabled = true;
-        try {
-          await api.confirmReport(r.id);
-          confirmed.add(r.id);
-          toast('Thanks for confirming!');
-        } catch (err) {
-          console.error('confirm failed:', err);
-          // permission-denied here almost always means "already confirmed"
-          if (err.code === 'permission-denied') confirmed.add(r.id);
-          toast(err.code === 'permission-denied' ? 'You already confirmed this one.' : friendlyError(err));
-          refreshOpenPopup(r.id);
-        }
-      },
-    }, already ? '✓ Confirmed' : '👍 Still here');
-    buttons.append(btn);
-    if (!already) {
-      api.hasConfirmed(r.id).then((yes) => {
-        if (yes) {
-          confirmed.add(r.id);
-          btn.disabled = true;
-          btn.textContent = '✓ Confirmed';
-        }
-      }).catch(() => {});
-    }
-  }
+  const meta = [timeAgo(r.createdAt)];
+  if (r.confirmCount) meta.push(`${r.confirmCount} confirmed${r.lastConfirmedAt ? ` (last ${timeAgo(r.lastConfirmedAt)})` : ''}`);
+  meta.push(`expires in ${formatDuration(expiresIn)}`);
+  if (mine) meta.unshift('Your report');
+  $('#detail-meta').textContent = meta.join(' · ');
 
-  return el('div', { class: 'popup' },
-    el('h3', {}, `${t.emoji} ${t.label}`),
-    r.note ? el('p', { class: 'note' }, `“${r.note}”`) : null,
-    el('p', { class: 'meta' }, meta.join(' · '), confirmLine ? el('br') : null, confirmLine),
-    mine ? el('p', { class: 'meta' }, 'Your report') : null,
-    buttons,
-  );
+  const confirmBtn = $('#detail-confirm');
+  confirmBtn.hidden = mine;
+  const done = confirmed.has(r.id);
+  confirmBtn.disabled = done || r.pending;
+  confirmBtn.textContent = done ? 'Confirmed' : 'Still here';
+  $('#detail-delete').hidden = !mine;
 }

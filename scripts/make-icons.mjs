@@ -1,4 +1,4 @@
-// Generates the PWA icons (a white map pin on an orange tile) as PNG files
+// Generates the PWA icons (a white map pin on a near-black tile) as PNG files
 // using only Node built-ins. Run: npm run icons
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 const OUT = new URL('../public/icons/', import.meta.url);
 mkdirSync(OUT, { recursive: true });
 
-const BG = [194, 65, 12];      // #c2410c
+const BG = [23, 24, 26];       // #17181a (matches --ink)
 const FG = [255, 255, 255];
 
 // Signed-distance-ish tests in unit coordinates (0..1).

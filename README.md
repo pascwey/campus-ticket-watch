@@ -2,12 +2,15 @@
 
 A small Progressive Web App for RIT Kosovo students: report parking enforcement near campus on a map, and get a push alert when someone reports it near you.
 
+*Student project, not affiliated with or endorsed by RIT.*
+
 **Live app:** _coming soon — will be `https://<project-id>.web.app`_
 
 ## Features
 
 - **Sign in with Google** (Firebase Auth). Names are never shown on reports.
-- **Map** of the area around campus (Leaflet + OpenStreetMap).
+- **Map** of the area around campus (Leaflet + OpenStreetMap). Reports are limited to about 3 km around RIT Kosovo, and the security rules enforce this too.
+- **Status at a glance.** A card at the bottom shows the latest report ("Enforcement reported · 12 min ago"), so you don't have to scan the map.
 - **Report** by tapping the map. Pick one of three types: _Enforcement here now_, _Tickets on cars_ or _Looks clear_. You can add a note of up to 80 characters. Photos aren't supported.
 - **Reports expire after 2 hours.**
 - **"Still here"** lets others confirm a report. Each person can confirm a report once.
@@ -25,6 +28,10 @@ On iPhone and iPad, web push **only works after the app is added to the Home Scr
 3. Tap the 🔔 and choose **Turn on alerts**.
 
 Android and desktop Chrome, Edge and Firefox can get alerts straight from the browser tab.
+
+### Design
+
+The theme is deliberately minimal. The interface stays black, white and gray, and color appears only to mean something: red for enforcement, amber for tickets, green for clear. The map tiles are desaturated so reports stand out. Light and dark mode follow the system setting.
 
 ## How it works
 

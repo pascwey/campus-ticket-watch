@@ -14,7 +14,8 @@ let env;
 
 before(async () => {
   env = await initializeTestEnvironment({
-    projectId: 'demo-ticket-watch',
+    // Separate project id so clearing data never touches the dev emulator's 'demo-ticket-watch' data.
+    projectId: 'demo-ticket-watch-rules-test',
     firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8085 },
   });
 });
@@ -79,6 +80,8 @@ test('rejects notes over 80 characters, bad types, far-away pins, extra fields',
   await assertFails(reportBatch(dbAs('a1'), 'a1', { note: 'x'.repeat(81) }).batch.commit());
   await assertFails(reportBatch(dbAs('a2'), 'a2', { type: 'officer-name' }).batch.commit());
   await assertFails(reportBatch(dbAs('a3'), 'a3', { lat: 48.85, lng: 2.35 }).batch.commit());
+  await assertFails(reportBatch(dbAs('a7'), 'a7', { lat: 42.635, lng: 21.19 }).batch.commit()); // ~4 km south of campus: outside
+  await assertSucceeds(reportBatch(dbAs('a8'), 'a8', { lat: 42.66, lng: 21.2 }).batch.commit()); // ~1.3 km from campus
   await assertFails(reportBatch(dbAs('a4'), 'a4', { photoUrl: 'http://x' }).batch.commit());
   await assertFails(reportBatch(dbAs('a5'), 'a5', { confirmCount: 99 }).batch.commit());
   await assertSucceeds(reportBatch(dbAs('a6'), 'a6', { note: 'x'.repeat(80) }).batch.commit());

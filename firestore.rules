@@ -13,10 +13,11 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isUser(uid) { return signedIn() && request.auth.uid == uid; }
 
+    // ~3 km around the RIT Kosovo campus (42.6704, 21.1923). Keep in sync with src/config.js.
     function inArea(lat, lng) {
       return lat is number && lng is number
-        && lat > 42.55 && lat < 42.8
-        && lng > 21.05 && lng < 21.35;
+        && lat > 42.645 && lat < 42.695
+        && lng > 21.157 && lng < 21.227;
     }
 
     function notExpired(report) {

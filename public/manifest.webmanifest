@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Campus Ticket Watch",
+  "name": "Ticket Watch · RIT Kosovo",
   "short_name": "Ticket Watch",
-  "description": "Report parking enforcement near RIT Kosovo and get alerts when it's near you.",
+  "description": "Parking enforcement near RIT Kosovo, reported by students. Student project, not affiliated with RIT.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#f8fafc",
-  "theme_color": "#c2410c",
+  "theme_color": "#f6f6f4",
   "categories": ["utilities", "navigation"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
