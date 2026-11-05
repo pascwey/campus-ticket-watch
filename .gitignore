@@ -1,0 +1,30 @@
+# Dependencies & build output
+node_modules/
+dist/
+.vercel/
+
+# Environment files (config + secrets) — only the .example files are committed
+.env
+.env.*
+!.env.example
+
+# Service account keys — NEVER commit these
+*serviceAccount*.json
+*service-account*.json
+*-firebase-adminsdk-*.json
+*.pem
+*.key
+
+# Firebase CLI local state
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Logs / OS / editor
+npm-debug.log*
+*.log
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
