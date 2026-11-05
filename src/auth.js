@@ -28,6 +28,14 @@ export async function signIn() {
   }
 }
 
+/** Emulator-only: sign in as a fake Google user without a popup (used by tests). */
+export async function devSignIn(sub) {
+  if (import.meta.env.VITE_USE_EMULATORS !== 'true') throw new Error('devSignIn is emulator-only');
+  const { signInWithCredential } = await import('firebase/auth');
+  const fakeIdToken = JSON.stringify({ sub, email: `${sub}@example.com`, email_verified: true, name: sub });
+  return signInWithCredential(auth, GoogleAuthProvider.credential(fakeIdToken));
+}
+
 export function signOut() {
   return fbSignOut(auth);
 }

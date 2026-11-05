@@ -1,9 +1,10 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { getAuth, connectAuthEmulator } from 'firebase/auth';
 import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  connectFirestoreEmulator,
 } from 'firebase/firestore';
 
 const env = import.meta.env;
@@ -31,3 +32,10 @@ export const db = app
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
     })
   : null;
+
+// Local testing only (npm run dev:emulators). Vite removes this from production builds.
+export const usingEmulators = import.meta.env.VITE_USE_EMULATORS === 'true';
+if (usingEmulators && app) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8085);
+}

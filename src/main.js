@@ -50,6 +50,10 @@ if (!isConfigured) {
 }
 
 function start() {
+  if (import.meta.env.VITE_USE_EMULATORS === 'true') {
+    window.__ctwDevSignIn = api.devSignIn;
+    window.__ctwDevSignOut = api.signOut;
+  }
   wireAccount();
   wireReportForm();
   initAlertsPanel({ onAlertTap: (id) => setTimeout(() => openReportPopup(id), 800) });
