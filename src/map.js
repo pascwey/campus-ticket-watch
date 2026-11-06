@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CAMPUS, AREA_BOUNDS } from './config.js';
+import { addBaseMap } from './basemap.js';
 
 let map;
 let draftMarker = null;
@@ -24,12 +25,7 @@ export function createMap(container) {
   });
   map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
 
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    className: 'base-tiles', // desaturated in CSS so report colours stand out
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-  }).addTo(map);
+  addBaseMap(map); // vector map, falls back to OSM raster tiles
 
   L.marker([CAMPUS.lat, CAMPUS.lng], {
     icon: L.divIcon({

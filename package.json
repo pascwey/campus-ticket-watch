@@ -18,7 +18,8 @@
   "dependencies": {
     "firebase": "13.2.0",
     "geofire-common": "6.0.0",
-    "leaflet": "1.9.4"
+    "leaflet": "1.9.4",
+    "maplibre-gl": "6.16.0"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",

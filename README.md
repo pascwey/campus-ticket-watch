@@ -31,7 +31,9 @@ Android and desktop Chrome, Edge and Firefox can get alerts straight from the br
 
 ### Design
 
-The theme is deliberately minimal. The interface stays black, white and gray, and color appears only to mean something: red for enforcement, amber for tickets, green for clear. The map tiles are desaturated so reports stand out. Light and dark mode follow the system setting.
+The theme is deliberately minimal. The interface stays black, white and gray, and color appears only to mean something: red for enforcement, amber for tickets, green for clear. Light and dark mode follow the system setting.
+
+The map is a Waze-like vector map: OpenStreetMap data from [OpenFreeMap](https://openfreemap.org), which is free and needs no API key, drawn by [MapLibre](https://maplibre.org) underneath Leaflet. It has a clear road hierarchy, shows almost no shop or restaurant icons, keeps parking markers, and has a proper night palette. If WebGL or the vector tiles aren't available, the app falls back to standard OpenStreetMap raster tiles.
 
 ## How it works
 
@@ -130,4 +132,4 @@ Then set `VITE_NOTIFY_URL=https://<your-vercel-app>.vercel.app/api/notify` in `.
 ## License
 
 Code: [MIT](LICENSE).
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the ODbL. Map tiles come from the OpenStreetMap Foundation's tile server, under its [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). Map library: [Leaflet](https://leafletjs.com) (BSD-2-Clause).
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the ODbL. Vector tiles: [OpenFreeMap](https://openfreemap.org) and [© OpenMapTiles](https://www.openmaptiles.org/). The fallback raster tiles come from the OpenStreetMap Foundation's tile server, under its [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). Libraries: [Leaflet](https://leafletjs.com) (BSD-2-Clause) and [MapLibre GL JS](https://maplibre.org) (BSD-3-Clause).

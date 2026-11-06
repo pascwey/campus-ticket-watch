@@ -23,7 +23,7 @@
   --r-sm: 9px;
   --gap: 12px;
   --seg-on: #ffffff;
-  --tiles-filter: grayscale(0.92) contrast(0.92) brightness(1.04);
+  --map-filter: none;
   color-scheme: light;
 }
 
@@ -43,7 +43,8 @@
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);
     --seg-on: #3a3c42;
-    --tiles-filter: invert(1) hue-rotate(180deg) grayscale(0.95) brightness(0.9) contrast(0.78);
+    /* Raster fallback night map: flip lightness but keep hues. */
+    --map-filter: invert(0.92) hue-rotate(180deg) saturate(0.7) brightness(0.95) contrast(0.9);
     color-scheme: dark;
   }
 }
@@ -79,7 +80,8 @@ code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-
 /* ---------- Map ---------- */
 #map { position: fixed; inset: 0; background: var(--bg); }
 .leaflet-container { font: inherit; background: var(--bg); }
-.base-tiles { filter: var(--tiles-filter); }
+.vector-base { position: absolute !important; top: 0; left: 0; pointer-events: none; }
+.raster-base { filter: var(--map-filter); } /* the vector map has its own night palette */
 .leaflet-container .leaflet-control-attribution.leaflet-control {
   margin: 0; padding: 2px 8px; font-size: 10px; line-height: 1.6;
   background: color-mix(in srgb, var(--surface) 75%, transparent);
