@@ -29,7 +29,7 @@ function reportBatch(db, uid, overrides = {}, id = undefined) {
   const batch = writeBatch(db);
   batch.set(ref, {
     uid, type: 'enforcement', note: 'by the gate', ...CAMPUS,
-    createdAt: serverTimestamp(), confirmCount: 0, ...overrides,
+    createdAt: serverTimestamp(), confirmCount: 0, goneCount: 0, ...overrides,
   });
   batch.set(doc(db, 'limits', uid), { lastReportAt: serverTimestamp(), lastReportId: ref.id });
   return { ref, batch };
@@ -39,7 +39,7 @@ async function seedReport(id, data = {}) {
   await env.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'reports', id), {
       uid: 'alice', type: 'enforcement', note: '', ...CAMPUS,
-      createdAt: Timestamp.now(), confirmCount: 0, ...data,
+      createdAt: Timestamp.now(), confirmCount: 0, goneCount: 0, ...data,
     });
   });
 }
@@ -63,7 +63,7 @@ test('can create a valid report together with the rate-limit doc', async () => {
 test('cannot create a report without updating the rate-limit doc', async () => {
   const db = dbAs('alice');
   await assertFails(setDoc(doc(db, 'reports', 'x'), {
-    uid: 'alice', type: 'enforcement', note: '', ...CAMPUS, createdAt: serverTimestamp(), confirmCount: 0,
+    uid: 'alice', type: 'enforcement', note: '', ...CAMPUS, createdAt: serverTimestamp(), confirmCount: 0, goneCount: 0,
   }));
 });
 
@@ -71,7 +71,7 @@ test('cannot create a report as someone else', async () => {
   const db = dbAs('mallory');
   const ref = doc(collection(db, 'reports'));
   const batch = writeBatch(db);
-  batch.set(ref, { uid: 'alice', type: 'enforcement', note: '', ...CAMPUS, createdAt: serverTimestamp(), confirmCount: 0 });
+  batch.set(ref, { uid: 'alice', type: 'enforcement', note: '', ...CAMPUS, createdAt: serverTimestamp(), confirmCount: 0, goneCount: 0 });
   batch.set(doc(db, 'limits', 'mallory'), { lastReportAt: serverTimestamp(), lastReportId: ref.id });
   await assertFails(batch.commit());
 });
@@ -110,13 +110,16 @@ test('rate-limit doc cannot be deleted or faked', async () => {
 });
 
 // ---------- "Still here" ----------
-function confirmBatch(db, uid, reportId) {
+function voteBatch(db, uid, reportId, vote = 'here', counterVote = vote) {
   const ref = doc(db, 'reports', reportId);
   const batch = writeBatch(db);
-  batch.set(doc(ref, 'confirms', uid), { at: serverTimestamp() });
-  batch.update(ref, { confirmCount: increment(1), lastConfirmedAt: serverTimestamp() });
+  batch.set(doc(ref, 'confirms', uid), { at: serverTimestamp(), vote });
+  batch.update(ref, counterVote === 'here'
+    ? { confirmCount: increment(1), lastConfirmedAt: serverTimestamp() }
+    : { goneCount: increment(1), lastGoneAt: serverTimestamp() });
   return batch;
 }
+const confirmBatch = (db, uid, reportId) => voteBatch(db, uid, reportId, 'here');
 
 test('others can confirm once; owner cannot confirm own report', async () => {
   await seedReport('r1');
@@ -137,6 +140,30 @@ test('cannot bump the counter without a confirmation, or edit other fields', asy
 test('cannot confirm an expired report', async () => {
   await seedReport('old', { createdAt: Timestamp.fromMillis(Date.now() - 3 * 60 * 60 * 1000) });
   await assertFails(confirmBatch(dbAs('bob'), 'bob', 'old').commit());
+});
+
+test('"Gone" votes: once per user, not on own report, no mixing with "Still here"', async () => {
+  await seedReport('r1');
+  await assertSucceeds(voteBatch(dbAs('bob'), 'bob', 'r1', 'gone').commit());
+  await assertFails(voteBatch(dbAs('bob'), 'bob', 'r1', 'gone').commit());   // twice
+  await assertFails(voteBatch(dbAs('bob'), 'bob', 'r1', 'here').commit());   // switching vote
+  await assertFails(voteBatch(dbAs('alice'), 'alice', 'r1', 'gone').commit()); // own report
+  await assertFails(voteBatch(dbAs('carol'), 'carol', 'r1', 'gone', 'here').commit()); // says gone, bumps here
+  await assertFails(voteBatch(dbAs('dave'), 'dave', 'r1', 'here', 'gone').commit());  // says here, bumps gone
+  await assertSucceeds(voteBatch(dbAs('erin'), 'erin', 'r1', 'gone').commit());
+});
+
+test('"Gone" works on reports created before goneCount existed', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'reports', 'legacy'), {
+      uid: 'alice', type: 'tickets', note: '', ...CAMPUS, createdAt: Timestamp.now(), confirmCount: 0,
+    });
+  });
+  await assertSucceeds(voteBatch(dbAs('bob'), 'bob', 'legacy', 'gone').commit());
+});
+
+test('reports must start with goneCount 0', async () => {
+  await assertFails(reportBatch(dbAs('alice'), 'alice', { goneCount: 5 }).batch.commit());
 });
 
 // ---------- deleting ----------

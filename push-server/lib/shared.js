@@ -3,6 +3,14 @@ import { Timestamp } from 'firebase-admin/firestore';
 // Keep in sync with src/config.js and firestore.rules.
 export const REPORT_TTL_MS = 2 * 60 * 60 * 1000;
 export const MAX_ALERT_RADIUS_M = 3000;
+export const GONE_THRESHOLD = 2;
+
+/** Same rule as src/reports.js isGone(): enough "Gone" votes, and the latest vote was "Gone". */
+export function isGone(r) {
+  const gone = r.lastGoneAt?.toMillis?.() ?? 0;
+  const here = r.lastConfirmedAt?.toMillis?.() ?? 0;
+  return (r.goneCount || 0) >= GONE_THRESHOLD && gone > here;
+}
 export const REPORT_TYPES = {
   enforcement: { label: 'Enforcement here now' },
   tickets: { label: 'Tickets on cars' },
@@ -40,6 +48,11 @@ export async function cleanupExpired(db, { limit = 100 } = {}) {
   const expired = await db.collection('reports').where('createdAt', '<', cutoff).limit(limit).get();
   for (const doc of expired.docs) await db.recursiveDelete(doc.ref);
 
+  // Reports the community marked "Gone".
+  const voted = await db.collection('reports').where('goneCount', '>=', GONE_THRESHOLD).limit(limit).get();
+  const gone = voted.docs.filter((d) => isGone(d.data()));
+  for (const doc of gone) await db.recursiveDelete(doc.ref);
+
   // Confirmations left behind when an owner deleted their report.
   const orphans = await db.collectionGroup('confirms').where('at', '<', cutoff).limit(limit).get();
   if (!orphans.empty) {
@@ -47,5 +60,5 @@ export async function cleanupExpired(db, { limit = 100 } = {}) {
     orphans.docs.forEach((d) => batch.delete(d.ref));
     await batch.commit();
   }
-  return { reports: expired.size, confirms: orphans.size };
+  return { reports: expired.size + gone.length, confirms: orphans.size };
 }

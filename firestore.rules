@@ -24,13 +24,32 @@ service cloud.firestore {
       return report.createdAt > request.time - duration.value(2, 'h');
     }
 
+    function myVote(reportId) {
+      return getAfter(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid)).data.vote;
+    }
+
+    function hereVote(reportId) {
+      return myVote(reportId) == 'here'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmCount', 'lastConfirmedAt'])
+        && request.resource.data.confirmCount == resource.data.confirmCount + 1
+        && request.resource.data.lastConfirmedAt == request.time;
+    }
+
+    function goneVote(reportId) {
+      return myVote(reportId) == 'gone'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['goneCount', 'lastGoneAt'])
+        && request.resource.data.goneCount == resource.data.get('goneCount', 0) + 1
+        && request.resource.data.lastGoneAt == request.time;
+    }
+
     // ---------- Reports ----------
     match /reports/{reportId} {
       allow read: if signedIn();
 
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['uid', 'type', 'note', 'lat', 'lng', 'createdAt', 'confirmCount'])
-        && request.resource.data.keys().hasAll(['uid', 'type', 'note', 'lat', 'lng', 'createdAt', 'confirmCount'])
+        && request.resource.data.keys().hasOnly(['uid', 'type', 'note', 'lat', 'lng', 'createdAt', 'confirmCount', 'goneCount'])
+        && request.resource.data.keys().hasAll(['uid', 'type', 'note', 'lat', 'lng', 'createdAt', 'confirmCount', 'goneCount'])
+        && request.resource.data.goneCount == 0
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.type in ['enforcement', 'tickets', 'clear']
         && request.resource.data.note is string
@@ -42,25 +61,31 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/limits/$(request.auth.uid)).data.lastReportAt == request.time
         && getAfter(/databases/$(database)/documents/limits/$(request.auth.uid)).data.lastReportId == reportId;
 
-      // "Still here": +1 to the counter, only together with a new confirms/{uid} doc.
+      // A vote: "Still here" bumps confirmCount, "Gone" bumps goneCount. Each user votes
+      // once per report (a new confirms/{uid} doc must be written in the same batch),
+      // and never on their own report.
       allow update: if signedIn()
         && resource.data.uid != request.auth.uid
         && notExpired(resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmCount', 'lastConfirmedAt'])
-        && request.resource.data.confirmCount == resource.data.confirmCount + 1
-        && request.resource.data.lastConfirmedAt == request.time
         && !exists(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid))
-        && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid));
+        && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid))
+        && (hereVote(reportId) || goneVote(reportId));
 
       allow delete: if isUser(resource.data.uid);
 
       match /confirms/{uid} {
         allow read: if signedIn();
         allow create: if isUser(uid)
-          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.keys().hasOnly(['at', 'vote'])
           && request.resource.data.at == request.time
-          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.confirmCount
-             == get(/databases/$(database)/documents/reports/$(reportId)).data.confirmCount + 1;
+          && (
+            (request.resource.data.vote == 'here'
+              && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.confirmCount
+                 == get(/databases/$(database)/documents/reports/$(reportId)).data.confirmCount + 1)
+            || (request.resource.data.vote == 'gone'
+              && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.get('goneCount', 0)
+                 == get(/databases/$(database)/documents/reports/$(reportId)).data.get('goneCount', 0) + 1)
+          );
         allow update, delete: if false;
       }
     }

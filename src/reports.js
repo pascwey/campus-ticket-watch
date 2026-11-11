@@ -3,7 +3,7 @@ import {
   writeBatch, serverTimestamp, increment, deleteDoc, getDoc, Timestamp,
 } from 'firebase/firestore';
 import { db, auth, NOTIFY_URL } from './firebase.js';
-import { REPORT_TTL_MS, NOTE_MAX, REPORT_TYPES } from './config.js';
+import { REPORT_TTL_MS, NOTE_MAX, REPORT_TYPES, GONE_THRESHOLD } from './config.js';
 
 const reportsCol = () => collection(db, 'reports');
 
@@ -20,6 +20,8 @@ function toReport(snap) {
     createdAt: d.createdAt?.toMillis?.() ?? Date.now(),
     confirmCount: d.confirmCount || 0,
     lastConfirmedAt: d.lastConfirmedAt?.toMillis?.() ?? null,
+    goneCount: d.goneCount || 0,
+    lastGoneAt: d.lastGoneAt?.toMillis?.() ?? null,
     pending: snap.metadata.hasPendingWrites,
   };
 }
@@ -38,6 +40,19 @@ export function watchReports(callback, onError) {
 
 export function isExpired(report, now = Date.now()) {
   return now - report.createdAt >= REPORT_TTL_MS;
+}
+
+/**
+ * Cleared by the community: enough "Gone" votes, and the latest vote was "Gone"
+ * (a "Still here" after the gone votes keeps it alive). Same logic runs server-side
+ * in push-server/lib/shared.js to delete these reports.
+ */
+export function isGone(report) {
+  return report.goneCount >= GONE_THRESHOLD && (report.lastGoneAt ?? 0) > (report.lastConfirmedAt ?? 0);
+}
+
+export function isLive(report, now = Date.now()) {
+  return !isExpired(report, now) && !isGone(report);
 }
 
 /** The rate-limit doc holds the time of this user's last report. */
@@ -65,6 +80,7 @@ export async function createReport({ type, note, lat, lng }) {
     lng: Number(lng.toFixed(6)),
     createdAt: serverTimestamp(),
     confirmCount: 0,
+    goneCount: 0,
   });
   batch.set(doc(db, 'limits', uid), { lastReportAt: serverTimestamp(), lastReportId: reportRef.id });
   await batch.commit();
@@ -89,18 +105,22 @@ async function notifyNearby(reportId) {
   }
 }
 
-export async function hasConfirmed(reportId) {
+/** This user's vote on a report: 'here', 'gone' or null. */
+export async function myVote(reportId) {
   const snap = await getDoc(doc(db, 'reports', reportId, 'confirms', auth.currentUser.uid));
-  return snap.exists();
+  return snap.exists() ? snap.data().vote || 'here' : null;
 }
 
-/** "Still here": one confirmation per user per report. */
-export async function confirmReport(reportId) {
+/** "Still here" or "Gone": one vote per user per report (enforced by the rules). */
+export async function voteReport(reportId, vote) {
+  if (vote !== 'here' && vote !== 'gone') throw new Error('bad vote');
   const uid = auth.currentUser.uid;
   const reportRef = doc(db, 'reports', reportId);
   const batch = writeBatch(db);
-  batch.set(doc(reportRef, 'confirms', uid), { at: serverTimestamp() });
-  batch.update(reportRef, { confirmCount: increment(1), lastConfirmedAt: serverTimestamp() });
+  batch.set(doc(reportRef, 'confirms', uid), { at: serverTimestamp(), vote });
+  batch.update(reportRef, vote === 'here'
+    ? { confirmCount: increment(1), lastConfirmedAt: serverTimestamp() }
+    : { goneCount: increment(1), lastGoneAt: serverTimestamp() });
   await batch.commit();
 }
 
