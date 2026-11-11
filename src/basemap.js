@@ -4,7 +4,8 @@
 // when WebGL or the vector tiles aren't available.
 import L from 'leaflet';
 
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+// OSM Bright (OpenMapTiles' standard high-legibility style), served free by OpenFreeMap.
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/bright';
 const VECTOR_ATTRIBUTION =
   '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> ' +
   '<a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> ' +
@@ -36,15 +37,44 @@ function tuneStyle(style) {
       continue;
     }
     const paint = { ...layer.paint };
-    if (layer.id === 'background') paint['background-color'] = '#f2f1ed';
-    if (layer.id === 'building') paint['fill-color'] = '#e4e1dc';
+    // Keep OSM Bright's light background and road colours; only make main roads a
+    // touch stronger and shade campus areas so they're easy to spot.
     if (/^(road|bridge|tunnel)_trunk_primary$/.test(layer.id)) paint['line-color'] = '#ffd96a';
-    if (/^(road|bridge|tunnel)_secondary_tertiary$/.test(layer.id)) paint['line-color'] = '#fff3c4';
     if (/^(road|bridge|tunnel)_motorway$/.test(layer.id)) paint['line-color'] = '#f9a65a';
-    if (layer.id === 'landuse_school') paint['fill-color'] = '#e9e4f5'; // campus areas: soft lilac
+    if (layer.id === 'landuse_school') paint['fill-color'] = '#e9e4f5';
     layers.push({ ...layer, paint });
   }
   return { ...style, layers };
+}
+
+// ---------- Label legibility ----------
+// Upstream street names are mid-grey (#666) with no halo, so they vanish over grey
+// roads and buildings. Use the Google/Waze approach instead: near-black text with a
+// solid white halo by day, near-white text with a dark halo at night.
+export const LABEL_COLORS = {
+  day: { text: '#15171a', water: '#1d3f8f', halo: '#ffffff' },
+  night: { text: '#f3f4f6', water: '#a9c8ff', halo: '#16181c' },
+};
+
+function boostLabels(style, mode) {
+  const c = LABEL_COLORS[mode];
+  return {
+    ...style,
+    layers: style.layers.map((layer) => {
+      if (layer.type !== 'symbol' || !layer.layout?.['text-field']) return layer;
+      const isWater = /water|waterway/.test(layer.id);
+      return {
+        ...layer,
+        paint: {
+          ...layer.paint,
+          'text-color': isWater ? c.water : c.text,
+          'text-halo-color': c.halo,
+          'text-halo-width': 2,
+          'text-halo-blur': 0,
+        },
+      };
+    }),
+  };
 }
 
 // ---------- Night palette ----------
@@ -223,8 +253,9 @@ export async function addBaseMap(map) {
     ]);
     const maplibregl = mod.default || mod;
     maplibregl.setWorkerUrl(worker.default);
-    const day = tuneStyle(styleJson);
-    const night = toNight(day);
+    const tuned = tuneStyle(styleJson);
+    const day = boostLabels(tuned, 'day');
+    const night = boostLabels(toNight(tuned), 'night');
     const pick = () => (darkQuery.matches ? night : day);
     layer = new VectorLayer({ maplibregl, style: pick(), attribution: VECTOR_ATTRIBUTION }).addTo(map);
     await layer.ready;
