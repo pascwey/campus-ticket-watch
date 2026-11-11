@@ -1,7 +1,8 @@
 // UI for the "Alerts" sheet.
 import { $, el, toast } from './ui.js';
 import { CAMPUS, RADIUS_OPTIONS_M } from './config.js';
-import { getMap, isInArea, getPosition, showAlertCircle, hideAlertCircle } from './map.js';
+import { getMap, isInArea, showAlertCircle, hideAlertCircle } from './map.js';
+import { getPosition } from './location.js';
 import {
   pushSupport, loadSettings, saveSettings, enableAlerts, disableAlerts,
   isEnabledHere, defaultSettings, onForegroundAlert,

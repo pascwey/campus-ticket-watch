@@ -11,9 +11,12 @@ A small Progressive Web App for RIT Kosovo students: report parking enforcement 
 - **Sign in with Google** (Firebase Auth). Names are never shown on reports.
 - **Map** of the area around campus (Leaflet + OpenStreetMap). Reports are limited to about 3 km around RIT Kosovo, and the security rules enforce this too.
 - **Status at a glance.** A card at the bottom shows the latest report ("Enforcement reported · 12 min ago"), so you don't have to scan the map.
+- **Report button.** Tap **Report**, pick a large icon, and the report is placed where you're standing (GPS). You can also tap the map to report somewhere else.
 - **Report** by tapping the map. Pick one of three types: _Enforcement here now_, _Tickets on cars_ or _Looks clear_. You can add a note of up to 80 characters. Photos aren't supported.
 - **Reports expire after 2 hours.**
-- **"Still here"** lets others confirm a report. Each person can confirm a report once.
+- **"Still here" / "Gone".** Others can confirm a report or say it's gone, with one vote per person. Two "Gone" votes with no later "Still here" clear the report early.
+- **Waze-style pins.** Each report is an icon bubble showing its age ("12m"), fading as it gets older.
+- **Live location and nearby warning.** Your blue dot updates as you move. While the app is open, a banner warns you when you're within 150 m of enforcement or tickets, and the phone vibrates.
 - **Push alerts** reach users whose chosen alert spot is within their radius of the report (250 m – 2 km, 500 m by default). Alerts arrive even when the app is closed.
 - **Limits:** one report per user every 5 minutes. Only the person who posted a report can delete it.
 - **Can be installed** on a phone home screen and works offline (shows the last loaded state).
@@ -57,8 +60,8 @@ All of it runs on free tiers with no credit card: Firebase **Spark** (Hosting, A
 
 | Path | Who can read | Who can write | What's in it |
 |---|---|---|---|
-| `reports/{id}` | signed-in users | create: yourself, max 1 per 5 min · delete: owner · update: "Still here" counter only | `uid, type, note, lat, lng, createdAt, confirmCount, lastConfirmedAt` |
-| `reports/{id}/confirms/{uid}` | signed-in users | yourself, once, not on your own report | `at` |
+| `reports/{id}` | signed-in users | create: yourself, max 1 per 5 min · delete: owner · update: one vote counter only | `uid, type, note, lat, lng, createdAt, confirmCount, lastConfirmedAt, goneCount, lastGoneAt` |
+| `reports/{id}/confirms/{uid}` | signed-in users | yourself, once, not on your own report | `at, vote` ("here" or "gone") |
 | `limits/{uid}` | owner | only together with creating a report | `lastReportAt, lastReportId` |
 | `subscribers/{uid}` | owner | owner | alert spot `lat, lng, geohash`, `radius`, FCM `tokens` |
 

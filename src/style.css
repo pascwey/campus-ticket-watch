@@ -89,22 +89,41 @@ code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-
 }
 .leaflet-container .leaflet-control-attribution a { color: var(--ink-2); text-decoration: none; }
 
-/* Report markers: a coloured dot. The 36px box is the touch target. */
-.marker { display: grid; place-items: center; width: 36px; height: 36px; }
-.marker i {
-  position: relative; display: block; width: 16px; height: 16px; border-radius: 50%;
-  background: var(--c); box-shadow: 0 0 0 3px var(--surface), 0 1px 6px 2px rgb(0 0 0 / 0.25);
+/* Report pins: coloured bubble with a type icon + age badge. Anchor = pin tip. */
+.pin { position: relative; width: 40px; height: 48px; display: flex; justify-content: center; transition: opacity 200ms; }
+.pin-head {
+  position: relative; z-index: 1; width: 34px; height: 34px; margin-top: 2px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; background: var(--c);
+  box-shadow: 0 0 0 2.5px #fff, 0 3px 10px rgb(0 0 0 / 0.35);
   transition: transform 160ms ease;
 }
-.marker.old i { opacity: 0.5; }
-.marker.selected i { transform: scale(1.4); }
-.marker.fresh i::after {
-  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+.pin::after { /* the tail */
+  content: ""; position: absolute; left: 50%; top: 31px; width: 12px; height: 12px;
+  translate: -50% 0; rotate: 45deg; background: var(--c);
+  box-shadow: 2.5px 2.5px 0 0 #fff; border-bottom-right-radius: 3px;
+}
+.pin-age {
+  position: absolute; z-index: 2; left: 27px; top: -5px;
+  padding: 1px 5px; border-radius: 999px; font-size: 10.5px; font-weight: 700; line-height: 15px;
+  background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); white-space: nowrap;
+}
+.pin.fresh .pin-head::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
   border: 2px solid var(--c); animation: ping 1.8s ease-out infinite;
 }
-.marker.draft i { --c: var(--ink); }
-@keyframes ping { from { transform: scale(1); opacity: 0.8; } to { transform: scale(2.6); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .marker.fresh i::after { animation: none; } }
+.pin.old { opacity: 0.78; }
+.pin.older { opacity: 0.55; }
+.pin.selected .pin-head { transform: scale(1.18) translateY(-2px); }
+.pin.draft { --c: var(--ink); }
+.pin.draft .pin-head { color: var(--surface); animation: bob 0.9s ease-in-out infinite alternate; }
+@keyframes ping { from { transform: scale(1); opacity: 0.8; } to { transform: scale(2.2); opacity: 0; } }
+@keyframes bob { to { translate: 0 -4px; } }
+@media (prefers-reduced-motion: reduce) { .pin.fresh .pin-head::before, .pin.draft .pin-head { animation: none; } }
+
+.me-dot {
+  width: 22px; height: 22px; border-radius: 50%; background: #2f7bf6;
+  border: 3.5px solid #fff; box-shadow: 0 1px 6px rgb(0 0 0 / 0.35);
+}
 
 .alert-circle { color: var(--ink); }
 .campus-label { display: flex; align-items: center; gap: 6px; white-space: nowrap; pointer-events: none; }
@@ -146,7 +165,7 @@ code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-
 
 .map-tools {
   position: fixed; z-index: 900; right: 10px;
-  bottom: calc(env(safe-area-inset-bottom) + 96px);
+  bottom: calc(env(safe-area-inset-bottom) + 168px);
   display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-sm);
   overflow: hidden;
@@ -222,22 +241,26 @@ code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-
 .row-between { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .row-between p { margin-top: 2px; }
 
-/* Report type options */
-.options { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
-.option {
-  position: relative; display: flex; align-items: center; gap: 12px;
-  padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer;
-  transition: border-color 120ms, background 120ms;
+/* Report type tiles (Waze-style grid) */
+.tiles { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 14px 6px 12px; border: 1.5px solid var(--line); border-radius: var(--r-md);
+  cursor: pointer; text-align: center; transition: border-color 120ms, background 120ms;
 }
-.option input { position: absolute; opacity: 0; pointer-events: none; }
-.option-label { flex: 1; font-weight: 500; }
-.option::after {
-  content: ""; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--ink-3);
-  transition: border 120ms;
+.tile input { position: absolute; opacity: 0; pointer-events: none; }
+.tile-icon {
+  width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--c); color: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
 }
-.option:has(input:checked) { border-color: var(--ink); background: var(--surface-2); }
-.option:has(input:checked)::after { border-color: var(--ink); background: var(--ink); box-shadow: inset 0 0 0 3.5px var(--surface-2); }
-.option:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tile-label { font-size: 13px; font-weight: 600; line-height: 1.25; }
+.tile:has(input:checked) { border-color: var(--ink); background: var(--surface-2); }
+.tile:has(input:checked) .tile-icon { box-shadow: 0 0 0 3px var(--surface-2), 0 0 0 5px var(--c); }
+.tile:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.link-btn {
+  padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--ink); font-size: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px;
+}
 
 .field { position: relative; margin-top: 12px; }
 .field input {
@@ -305,3 +328,40 @@ code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-
   font-size: 14px; font-weight: 500; text-align: center;
   animation: rise 160ms ease-out;
 }
+
+/* ---------- Report button ---------- */
+.report-fab {
+  position: fixed; z-index: 960; right: 10px;
+  bottom: calc(env(safe-area-inset-bottom) + 100px);
+  height: 56px; padding: 0 20px 0 16px; border: 0; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  background: var(--primary); color: var(--on-primary);
+  font-size: 16px; font-weight: 700; box-shadow: var(--shadow);
+}
+.report-fab:active { transform: scale(0.97); }
+.report-fab:disabled { opacity: 0.6; }
+
+.hint {
+  position: fixed; z-index: 980; left: 50%; translate: -50% 0;
+  top: calc(env(safe-area-inset-top) + 74px);
+  padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 600;
+  background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow); max-width: calc(100% - 32px); text-align: center;
+  animation: rise 160ms ease-out;
+}
+
+/* ---------- Nearby warning (top) ---------- */
+.nearby {
+  position: fixed; z-index: 990; left: 10px; right: 10px;
+  top: calc(env(safe-area-inset-top) + 70px);
+  max-width: 520px; margin: 0 auto;
+  display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 8px;
+  background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--c, var(--red));
+  border-radius: var(--r-lg); box-shadow: var(--shadow);
+  animation: drop 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes drop { from { transform: translateY(-12px); opacity: 0; } }
+.nearby-main { flex: 1; display: flex; align-items: center; gap: 12px; padding: 6px; border: 0; background: none; cursor: pointer; text-align: left; min-width: 0; }
+.nearby-icon { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--c, var(--red)); color: #fff; }
+.nearby-text { display: flex; flex-direction: column; min-width: 0; }
+.nearby-title { font-weight: 700; }
+.nearby-sub { font-size: 13px; color: var(--ink-2); }

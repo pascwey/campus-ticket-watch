@@ -2,43 +2,65 @@ import './style.css';
 import { isConfigured } from './firebase.js';
 import * as authApi from './auth.js';
 import * as reportsApi from './reports.js';
+import * as loc from './location.js';
 import { registerServiceWorker } from './pwa.js';
 import { initAlertsPanel, alertsSignedIn, alertsSigningOut } from './alertsPanel.js';
-import { CAMPUS, REPORT_TYPES, REPORT_TTL_MS, COOLDOWN_MS, FRESH_MS, NOTE_MAX } from './config.js';
+import {
+  CAMPUS, REPORT_TYPES, REPORT_TTL_MS, COOLDOWN_MS, FRESH_MS, NOTE_MAX, NEARBY_WARN_M, typeIcon,
+} from './config.js';
 import { $, toast, timeAgo, formatDuration, friendlyError } from './ui.js';
 import {
-  createMap, onMapTap, isInArea, setDraftPin, clearDraftPin, flyToCampus, flyTo, getPosition, showMe,
+  createMap, onMapTap, onUserPan, isInArea, setDraftPin, clearDraftPin, flyToCampus, flyTo, centerOn, setMe,
   upsertReportMarker, removeReportMarker, reportMarkerIds,
 } from './map.js';
 
 const api = { ...authApi, ...reportsApi };
 
 let currentUser = null;
-let reports = [];            // live reports, newest first
+let reports = [];            // reports from the last 2 h, newest first
 let unsubscribeReports = null;
 let lastReportAt = 0;        // ms; mirrors limits/{uid}.lastReportAt
-let draftLatLng = null;
+let draft = null;            // { lat, lng, source: 'gps' | 'map', accuracy }
 let selectedId = null;
-const confirmed = new Set(); // report ids this user already confirmed
+let following = false;       // keep the map centred on the blue dot
+const votes = new Map();     // report id -> 'here' | 'gone' (this user's vote)
+const warned = new Set();    // report ids we already showed a nearby warning for
 let pendingDeepLink = new URLSearchParams(location.search).get('report');
 
-// ---------------- Map ----------------
+// ---------------- Map + location ----------------
 createMap($('#map'));
-$('#campus-btn').addEventListener('click', flyToCampus);
+for (const el of document.querySelectorAll('.tile-icon')) el.innerHTML = typeIcon(el.dataset.type, 26);
+
+$('#campus-btn').addEventListener('click', () => {
+  following = false;
+  flyToCampus();
+});
 $('#locate-btn').addEventListener('click', async () => {
   try {
-    showMe(await getPosition());
+    const p = await loc.getPosition();
+    loc.startTracking();
+    following = true;
+    setMe(p);
+    centerOn(p);
   } catch (err) {
     toast(err.message);
   }
+});
+onUserPan(() => (following = false));
+
+loc.onPosition((p) => {
+  setMe(p);
+  if (following) centerOn(p, 0);
+  checkNearby();
 });
 
 onMapTap((latlng) => {
   if (!currentUser) return;
   if (selectedId) return selectReport(null); // first tap just closes the details card
+  hideHint();
   if (!isInArea(latlng)) return toast('Reports are limited to about 3 km around campus.');
   setDraftPin(latlng);
-  openReportForm(latlng);
+  openReportForm({ lat: latlng.lat, lng: latlng.lng, source: 'map' });
 });
 
 registerServiceWorker();
@@ -57,22 +79,30 @@ function start() {
   wireAccount();
   wireReportForm();
   wireDetail();
+  wireNearby();
   initAlertsPanel({ onAlertTap: (id) => selectReport(id, { fly: true }) });
-  $('#status-main').addEventListener('click', () => reports[0] && selectReport(reports[0].id, { fly: true }));
-  setInterval(render, 30 * 1000); // expire pins, refresh "x min ago"
+  $('#report-btn').addEventListener('click', reportHere);
+  $('#status-main').addEventListener('click', () => {
+    const latest = liveReports()[0];
+    if (latest) selectReport(latest.id, { fly: true });
+  });
+  setInterval(render, 30 * 1000); // expire pins, refresh ages
 
-  api.watchAuth((user) => {
+  api.watchAuth(async (user) => {
     currentUser = user;
     const signedIn = Boolean(user);
     $('#signin').hidden = signedIn;
     $('#account-btn').hidden = !signedIn;
     $('#alerts-btn').hidden = !signedIn;
+    $('#report-btn').hidden = !signedIn;
     $('#status').hidden = !signedIn;
+    $('#nearby').hidden = true;
 
     unsubscribeReports?.();
     unsubscribeReports = null;
     reports = [];
-    confirmed.clear();
+    votes.clear();
+    warned.clear();
     selectReport(null);
     render();
     if (!user) return;
@@ -85,6 +115,7 @@ function start() {
       (list) => {
         reports = list;
         render();
+        checkNearby();
         if (pendingDeepLink && reports.some((r) => r.id === pendingDeepLink)) {
           selectReport(pendingDeepLink, { fly: true });
           pendingDeepLink = null;
@@ -98,6 +129,8 @@ function start() {
     );
     api.getLastReportAt(user.uid).then((t) => (lastReportAt = t)).catch(() => {});
     alertsSignedIn(user);
+    // Show the blue dot right away if location was allowed before (no prompt).
+    if (await loc.locationAllowed()) loc.startTracking();
   });
 }
 
@@ -130,7 +163,48 @@ function closeOnBackdrop(dialog) {
   });
 }
 
-// ---------------- Report form ----------------
+// ---------------- Hint ----------------
+let hintTimer = null;
+function showHint(text, ms = 5000) {
+  $('#hint').textContent = text;
+  $('#hint').hidden = false;
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(hideHint, ms);
+}
+function hideHint() {
+  clearTimeout(hintTimer);
+  $('#hint').hidden = true;
+}
+
+// ---------------- Reporting ----------------
+/** Report button: place the report where you're standing. */
+async function reportHere() {
+  if (!currentUser) return;
+  if (selectedId) selectReport(null);
+  const btn = $('#report-btn');
+  const label = btn.querySelector('span');
+  btn.disabled = true;
+  label.textContent = 'Locating…';
+  try {
+    const p = await loc.getPosition();
+    loc.startTracking();
+    setMe(p);
+    if (!isInArea(p)) {
+      showHint("You're not near campus. Tap the map where it is.");
+      return;
+    }
+    following = false;
+    centerOn(p, 17);
+    setDraftPin(p);
+    openReportForm({ lat: p.lat, lng: p.lng, accuracy: p.accuracy, source: 'gps' });
+  } catch (err) {
+    showHint(`${err.message} Tap the map where it is.`);
+  } finally {
+    btn.disabled = false;
+    label.textContent = 'Report';
+  }
+}
+
 let cooldownTimer = null;
 
 function wireReportForm() {
@@ -141,6 +215,10 @@ function wireReportForm() {
   note.addEventListener('input', () => ($('#note-count').textContent = `${note.value.length}/${NOTE_MAX}`));
   form.addEventListener('change', updateSubmitState);
   $('#report-cancel').addEventListener('click', () => sheet.close());
+  $('#report-pick').addEventListener('click', () => {
+    sheet.close();
+    showHint('Tap the map where it is');
+  });
   sheet.addEventListener('close', () => {
     clearDraftPin();
     clearInterval(cooldownTimer);
@@ -150,14 +228,14 @@ function wireReportForm() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const type = form.elements.type.value;
-    if (!type) return;
+    if (!type || !draft) return;
     const errorEl = $('#report-error');
     errorEl.hidden = true;
     const submit = $('#report-submit');
     submit.disabled = true;
     submit.textContent = 'Posting…';
     try {
-      await api.createReport({ type, note: note.value.slice(0, NOTE_MAX), ...draftLatLng });
+      await api.createReport({ type, note: note.value.slice(0, NOTE_MAX), lat: draft.lat, lng: draft.lng });
       lastReportAt = Date.now();
       sheet.close();
       toast('Posted. Students nearby will be alerted.');
@@ -173,20 +251,22 @@ function wireReportForm() {
   });
 }
 
-function distanceM(a, b) {
-  const R = 6371000, rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
+function fmtDistance(m) {
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`;
 }
 
-function openReportForm(latlng) {
-  draftLatLng = { lat: latlng.lat, lng: latlng.lng };
+function openReportForm(d) {
+  draft = d;
   $('#report-form').reset();
   $('#note-count').textContent = `0/${NOTE_MAX}`;
   $('#report-error').hidden = true;
-  const d = distanceM(draftLatLng, CAMPUS);
-  $('#report-where').textContent = d < 150 ? 'On campus' : `${d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m'} from campus`;
+  if (d.source === 'gps') {
+    $('#report-where').textContent = d.accuracy > 40 ? `At your location (±${Math.round(d.accuracy)} m).` : 'At your location.';
+  } else {
+    const m = loc.distanceM(d, CAMPUS);
+    $('#report-where').textContent = m < 150 ? 'On campus.' : `${fmtDistance(m)} from campus.`;
+  }
+  $('#report-pick').hidden = d.source !== 'gps';
   $('#report-sheet').showModal();
   updateSubmitState();
   clearInterval(cooldownTimer);
@@ -202,13 +282,23 @@ function updateSubmitState() {
   if (waiting) {
     const s = Math.ceil(left / 1000);
     $('#cooldown').textContent = `You can post again in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  } else {
+    clearInterval(cooldownTimer);
   }
 }
 
-// ---------------- Status + markers ----------------
+// ---------------- Pins + status ----------------
 function liveReports() {
   const now = Date.now();
-  return reports.filter((r) => !api.isExpired(r, now));
+  return reports.filter((r) => api.isLive(r, now));
+}
+
+/** Compact age for the pin badge: "now", "12m", "1h", "1h 20m". */
+function pinAge(createdAt) {
+  const m = Math.floor((Date.now() - createdAt) / 60000);
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m`;
+  return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
 }
 
 function render() {
@@ -220,9 +310,13 @@ function render() {
   for (const r of [...live].reverse()) { // oldest first so newest draw on top
     const t = REPORT_TYPES[r.type] || REPORT_TYPES.enforcement;
     const age = now - r.createdAt;
-    const classes = [age < FRESH_MS && 'fresh', age > 60 * 60 * 1000 && 'old', r.id === selectedId && 'selected']
-      .filter(Boolean).join(' ');
-    upsertReportMarker(r.id, r, { color: t.color, classes, title: t.label }, (id) => selectReport(id));
+    const classes = [
+      age < FRESH_MS && 'fresh',
+      age > 60 * 60 * 1000 && age <= 90 * 60 * 1000 && 'old',
+      age > 90 * 60 * 1000 && 'older',
+      r.id === selectedId && 'selected',
+    ].filter(Boolean).join(' ');
+    upsertReportMarker(r.id, r, { type: r.type, color: t.color, age: pinAge(r.createdAt), classes, title: t.label }, (id) => selectReport(id));
   }
 
   renderStatus(live);
@@ -240,15 +334,59 @@ function renderStatus(live) {
   if (!latest) {
     dot.className = 'dot neutral';
     $('#status-title').textContent = 'No reports in the last 2 hours';
-    $('#status-sub').textContent = 'Tap the map to report what you see';
+    $('#status-sub').textContent = 'Tap Report when you see enforcement';
     return;
   }
   const t = REPORT_TYPES[latest.type] || REPORT_TYPES.enforcement;
   dot.className = 'dot';
   dot.style.setProperty('--c', t.color);
   $('#status-title').textContent = `${t.status} · ${timeAgo(latest.createdAt)}`;
-  $('#status-sub').textContent =
-    live.length === 1 ? '1 active report · tap the map to add one' : `${live.length} active reports · tap the map to add one`;
+  $('#status-sub').textContent = live.length === 1 ? '1 active report nearby' : `${live.length} active reports nearby`;
+}
+
+// ---------------- Nearby warning ----------------
+let nearbyTimer = null;
+let nearbyId = null;
+
+function wireNearby() {
+  $('#nearby-close').addEventListener('click', hideNearby);
+  $('#nearby-open').addEventListener('click', () => {
+    const id = nearbyId;
+    hideNearby();
+    selectReport(id, { fly: true });
+  });
+}
+
+function hideNearby() {
+  clearTimeout(nearbyTimer);
+  $('#nearby').hidden = true;
+  nearbyId = null;
+}
+
+/** Warn (once per report) when you're within NEARBY_WARN_M of active enforcement or tickets. */
+function checkNearby() {
+  const me = loc.lastPosition(60000);
+  if (!me || !currentUser) return;
+  let best = null;
+  for (const r of liveReports()) {
+    if (r.type === 'clear' || r.uid === currentUser.uid || warned.has(r.id)) continue;
+    const d = loc.distanceM(me, r);
+    if (d <= NEARBY_WARN_M && (!best || d < best.d)) best = { r, d };
+  }
+  if (!best) return;
+  const { r, d } = best;
+  warned.add(r.id);
+  const t = REPORT_TYPES[r.type];
+  nearbyId = r.id;
+  $('#nearby').style.setProperty('--c', t.color);
+  $('#nearby-icon').innerHTML = typeIcon(r.type, 22);
+  $('#nearby-title').textContent = d < 30 ? `${t.short} right here` : `${t.short} ${fmtDistance(d)} away`;
+  $('#nearby-sub').textContent = [`Reported ${timeAgo(r.createdAt)}`, r.confirmCount ? `${r.confirmCount} still here` : null]
+    .filter(Boolean).join(' · ');
+  $('#nearby').hidden = false;
+  navigator.vibrate?.([180, 80, 180]);
+  clearTimeout(nearbyTimer);
+  nearbyTimer = setTimeout(hideNearby, 12000);
 }
 
 // ---------------- Details card ----------------
@@ -257,22 +395,8 @@ let deleteArmedTimer = null;
 function wireDetail() {
   $('#detail-close').addEventListener('click', () => selectReport(null));
   document.addEventListener('keydown', (e) => e.key === 'Escape' && selectedId && selectReport(null));
-
-  $('#detail-confirm').addEventListener('click', async () => {
-    const id = selectedId;
-    const btn = $('#detail-confirm');
-    btn.disabled = true;
-    try {
-      await api.confirmReport(id);
-      confirmed.add(id);
-      toast('Thanks for confirming');
-    } catch (err) {
-      console.error('confirm failed:', err);
-      if (err.code === 'permission-denied') confirmed.add(id); // almost always "already confirmed"
-      toast(err.code === 'permission-denied' ? 'You already confirmed this one' : friendlyError(err));
-    }
-    renderDetail();
-  });
+  $('#detail-here').addEventListener('click', () => vote('here'));
+  $('#detail-gone').addEventListener('click', () => vote('gone'));
 
   $('#detail-delete').addEventListener('click', async () => {
     const btn = $('#detail-delete');
@@ -296,6 +420,27 @@ function wireDetail() {
   });
 }
 
+async function vote(kind) {
+  const id = selectedId;
+  $('#detail-here').disabled = true;
+  $('#detail-gone').disabled = true;
+  try {
+    await api.voteReport(id, kind);
+    votes.set(id, kind);
+    toast(kind === 'here' ? 'Thanks for confirming' : 'Thanks, marked as gone');
+  } catch (err) {
+    console.error('vote failed:', err);
+    if (err.code === 'permission-denied') {
+      const mine = await api.myVote(id).catch(() => null);
+      if (mine) votes.set(id, mine);
+      toast(mine ? 'You already voted on this one' : friendlyError(err));
+    } else {
+      toast(friendlyError(err));
+    }
+  }
+  if (selectedId === id) renderDetail();
+}
+
 function disarmDelete() {
   clearTimeout(deleteArmedTimer);
   const btn = $('#detail-delete');
@@ -305,17 +450,18 @@ function disarmDelete() {
 
 function selectReport(id, { fly = false } = {}) {
   const prev = selectedId;
-  selectedId = id && reports.some((r) => r.id === id) ? id : null;
+  selectedId = id && liveReports().some((r) => r.id === id) ? id : null;
   $('#detail').hidden = !selectedId;
   $('#status').hidden = Boolean(selectedId) || !currentUser;
   disarmDelete();
   if (selectedId) {
+    hideHint();
     const r = reports.find((x) => x.id === selectedId);
     if (fly) flyTo(r);
     renderDetail();
-    if (!confirmed.has(selectedId) && r.uid !== currentUser?.uid) {
-      api.hasConfirmed(selectedId).then((yes) => {
-        if (yes) { confirmed.add(r.id); if (selectedId === r.id) renderDetail(); }
+    if (!votes.has(r.id) && r.uid !== currentUser?.uid) {
+      api.myVote(r.id).then((v) => {
+        if (v) { votes.set(r.id, v); if (selectedId === r.id) renderDetail(); }
       }).catch(() => {});
     }
   }
@@ -334,15 +480,21 @@ function renderDetail() {
   $('#detail-note').textContent = r.note ? `“${r.note}”` : '';
 
   const meta = [timeAgo(r.createdAt)];
-  if (r.confirmCount) meta.push(`${r.confirmCount} confirmed${r.lastConfirmedAt ? ` (last ${timeAgo(r.lastConfirmedAt)})` : ''}`);
-  meta.push(`expires in ${formatDuration(expiresIn)}`);
   if (mine) meta.unshift('Your report');
+  if (r.confirmCount) meta.push(`${r.confirmCount} still here`);
+  if (r.goneCount) meta.push(`${r.goneCount} say gone`);
+  meta.push(`expires in ${formatDuration(expiresIn)}`);
+  const me = loc.lastPosition(120000);
+  if (me) meta.push(`${fmtDistance(loc.distanceM(me, r))} from you`);
   $('#detail-meta').textContent = meta.join(' · ');
 
-  const confirmBtn = $('#detail-confirm');
-  confirmBtn.hidden = mine;
-  const done = confirmed.has(r.id);
-  confirmBtn.disabled = done || r.pending;
-  confirmBtn.textContent = done ? 'Confirmed' : 'Still here';
+  const voted = votes.get(r.id);
+  const here = $('#detail-here');
+  const gone = $('#detail-gone');
+  here.disabled = gone.disabled = Boolean(voted) || r.pending;
+  here.textContent = voted === 'here' ? '✓ You said still here' : 'Still here';
+  gone.textContent = voted === 'gone' ? '✓ You said gone' : 'Gone';
+  here.hidden = mine || voted === 'gone';
+  gone.hidden = mine || voted === 'here';
   $('#detail-delete').hidden = !mine;
 }
