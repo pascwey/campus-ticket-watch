@@ -69,7 +69,7 @@ function boostLabels(style, mode) {
           ...layer.paint,
           'text-color': isWater ? c.water : c.text,
           'text-halo-color': c.halo,
-          'text-halo-width': 2,
+          'text-halo-width': mode === 'night' ? 2.5 : 2,
           'text-halo-blur': 0,
         },
       };
@@ -115,7 +115,7 @@ function rgbToHsl(r, g, b, a) {
 
 const NIGHT = {
   fill: ({ l }) => 9 + (100 - l) * 0.55,   // ground, parks, water, buildings
-  line: ({ l }) => 18 + l * 0.27,          // roads stay lighter than the ground
+  line: ({ l }) => 13 + l * 0.15,          // roads just a bit lighter than the ground, so white labels pop
   text: ({ l }) => 100 - l * 0.45,         // dark labels -> light labels
   halo: ({ l }) => 9 + (100 - l) * 0.1,    // white halos -> dark halos
 };
@@ -130,7 +130,7 @@ function nightColor(value, kind) {
   const c = parseColor(value);
   if (!c) return value;
   const l = Math.max(0, Math.min(100, NIGHT[kind](c)));
-  const s = c.s * (kind === 'line' ? 0.75 : 0.55);
+  const s = c.s * (kind === 'line' ? 0.7 : 0.35); // muted ground colours (no brown buildings)
   return `hsla(${c.h.toFixed(1)}, ${s.toFixed(1)}%, ${l.toFixed(1)}%, ${c.a})`;
 }
 
