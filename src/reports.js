@@ -1,6 +1,6 @@
 import {
   collection, doc, query, where, orderBy, limit, onSnapshot,
-  writeBatch, serverTimestamp, increment, deleteDoc, getDoc, Timestamp,
+  writeBatch, serverTimestamp, increment, deleteDoc, getDoc, getDocs, Timestamp,
 } from 'firebase/firestore';
 import { db, auth, NOTIFY_URL } from './firebase.js';
 import { REPORT_TTL_MS, NOTE_MAX, REPORT_TYPES, GONE_THRESHOLD } from './config.js';
@@ -127,6 +127,14 @@ export async function voteReport(reportId, vote) {
     ? { confirmCount: increment(1), lastConfirmedAt: serverTimestamp() }
     : { goneCount: increment(1), lastGoneAt: serverTimestamp() });
   return batch.commit(); // resolves when the server confirms
+}
+
+/** Emulator-only: delete every report the signed-in user owns (test clean-up). */
+export async function devDeleteMyReports() {
+  if (import.meta.env.VITE_USE_EMULATORS !== 'true') throw new Error('devDeleteMyReports is emulator-only');
+  const snap = await getDocs(query(reportsCol(), where('uid', '==', auth.currentUser.uid)));
+  await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+  return snap.size;
 }
 
 export function deleteReport(reportId) {

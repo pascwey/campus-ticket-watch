@@ -96,6 +96,7 @@ function start() {
     window.__ctwDevSignIn = api.devSignIn;
     window.__ctwDevSignOut = api.signOut;
     window.__ctwDevIdToken = api.devIdToken;
+    window.__ctwDevDeleteMyReports = api.devDeleteMyReports;
   }
   wireAccount();
   wireReportForm();

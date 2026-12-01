@@ -62,6 +62,8 @@ const browser = await puppeteer.launch({
   args: ['--no-first-run', '--lang=en-US', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
 });
 
+let cleanupPage = null; // any signed-in-capable page, used to delete the test's reports at the end
+
 try {
   // ---------- Alice: phone, light mode, standing at SPOT ----------
   const ctxA = await browser.createBrowserContext();
@@ -75,6 +77,7 @@ try {
   check('sign-in screen shown when signed out', await visible(a, '#signin'));
   await shot(a, 'light-1-signin.png');
   await signInAs(a, U('alice'));
+  cleanupPage = a;
   await a.waitForFunction(() => document.querySelector('.vector-base canvas') || document.querySelectorAll('.leaflet-tile-loaded').length > 3, { timeout: 30000 }).catch(() => {});
   check('base map loads', await a.evaluate(() => Boolean(document.querySelector('.vector-base canvas'))), 'vector');
   check('OSM attribution shown', (await text(a, '.leaflet-control-attribution')).includes('OpenStreetMap contributors'));
@@ -260,6 +263,19 @@ try {
   const sw = await a.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL || null);
   check('service worker registered', Boolean(sw));
 } finally {
+  // Leave the local database as we found it: each test student deletes their own reports.
+  if (cleanupPage) {
+    let removed = 0;
+    for (const who of ['alice', 'dave', 'frank']) {
+      try {
+        await signInAs(cleanupPage, U(who));
+        removed += await cleanupPage.evaluate(() => window.__ctwDevDeleteMyReports());
+      } catch (err) {
+        console.log(`cleanup for ${who} failed: ${err.message}`);
+      }
+    }
+    console.log(`cleanup: removed ${removed} test report(s)`);
+  }
   await browser.close();
 }
 
