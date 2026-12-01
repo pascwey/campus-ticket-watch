@@ -59,7 +59,9 @@ export function lastPosition(maxAgeMs = 30000) {
 
 /** One-shot position (uses a fresh tracked fix when available). */
 export function getPosition() {
-  const recent = lastPosition(15000);
+  // watchPosition only fires when you move, so while it's running its last fix IS
+  // your current position even if it's minutes old (you've been standing still).
+  const recent = lastPosition(watchId !== null ? 5 * 60000 : 15000);
   if (recent) return Promise.resolve(recent);
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) return reject(new Error('Location is not available in this browser.'));
@@ -69,7 +71,12 @@ export function getPosition() {
         emit(pos);
         resolve(pos);
       },
-      (err) => reject(new Error(err.code === 1 ? 'Location permission was denied.' : 'Could not get your location.')),
+      (err) => {
+        if (err.code === 1) return reject(new Error('Location permission was denied.'));
+        const stale = lastPosition(10 * 60000); // better than nothing if a fresh fix times out
+        if (stale) resolve(stale);
+        else reject(new Error('Could not get your location.'));
+      },
       { ...OPTIONS, timeout: 10000 },
     );
   });

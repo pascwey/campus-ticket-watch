@@ -34,7 +34,7 @@ Android and desktop Chrome, Edge and Firefox can get alerts straight from the br
 
 ### Design
 
-The theme is deliberately minimal. The interface stays black, white and gray, and color appears only to mean something: red for enforcement, amber for tickets, green for clear. Light and dark mode follow the system setting.
+A friendly navigation-app look built around RIT Kosovo. The app opens centered on campus, which has its own landmark marker and a shaded outline. A chip at the top summarizes what's happening around campus ("Around RIT Kosovo · All clear"). The interface has round floating buttons, a big **Report** button, and a bottom panel with swipeable cards for nearby reports. Violet is used for actions; red, amber and green only ever mean a report type. Interface text meets WCAG AA contrast. Light and dark mode follow the system setting. The font is [Nunito](https://fonts.google.com/specimen/Nunito) (SIL Open Font License), bundled with the app.
 
 The map is a Waze-like vector map using the OSM Bright style: OpenStreetMap data from [OpenFreeMap](https://openfreemap.org), which is free and needs no API key, drawn by [MapLibre](https://maplibre.org) underneath Leaflet. It has a clear road hierarchy, shows almost no shop or restaurant icons, keeps parking markers, and has a proper night palette. Every map label uses near-black text with a white outline by day, or white text with a dark outline by night, so it meets WCAG AAA contrast (above 7:1). All interface text meets WCAG AA (above 4.5:1). If WebGL or the vector tiles aren't available, the app falls back to standard OpenStreetMap raster tiles.
 

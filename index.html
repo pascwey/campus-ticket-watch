@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Ticket Watch · RIT Kosovo</title>
     <meta name="description" content="Parking enforcement near RIT Kosovo, reported by students. Student project, not affiliated with RIT." />
-    <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0f1012" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121120" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -16,39 +16,30 @@
     <meta name="apple-mobile-web-app-title" content="Ticket Watch" />
   </head>
   <body>
-    <div id="map" role="application" aria-label="Map of parking enforcement reports near RIT Kosovo"></div>
+    <div id="map" role="application" aria-label="Map of parking enforcement reports around RIT Kosovo"></div>
 
-    <header class="topbar">
-      <div class="title">
-        <span class="title-main">Ticket Watch</span>
-        <span class="title-sub">RIT Kosovo</span>
-      </div>
-      <div class="actions">
-        <button id="alerts-btn" class="icon-btn" type="button" hidden aria-label="Alerts">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-          <span id="alerts-dot" class="badge" hidden></span>
-        </button>
-        <button id="account-btn" class="icon-btn avatar" type="button" hidden aria-label="Account">
-          <span id="avatar-initial" aria-hidden="true"></span>
-        </button>
-      </div>
+    <!-- ===== Top row: account · campus chip · alerts ===== -->
+    <header class="top">
+      <button id="account-btn" class="round-btn avatar" type="button" hidden aria-label="Account">
+        <span id="avatar-initial" aria-hidden="true"></span>
+      </button>
+
+      <button id="campus-chip" class="campus-chip" type="button" aria-label="Center the map on RIT Kosovo">
+        <span class="campus-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5 12 5l10 4.5L12 14 2 9.5Z"/><path d="M6 11.6V16c0 1.3 2.7 3 6 3s6-1.7 6-3v-4.4"/><path d="M22 9.5V15"/></svg>
+        </span>
+        <span class="chip-text">
+          <span class="chip-eyebrow">Around RIT Kosovo</span>
+          <span class="chip-main"><span id="chip-status" class="chip-status">All clear</span></span>
+        </span>
+        <span id="chip-dot" class="chip-dot" aria-hidden="true"></span>
+      </button>
+
+      <button id="alerts-btn" class="round-btn" type="button" hidden aria-label="Alerts">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span id="alerts-dot" class="badge" hidden></span>
+      </button>
     </header>
-
-    <div class="map-tools">
-      <button id="locate-btn" class="tool-btn" type="button" aria-label="Show my location" title="My location">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
-      </button>
-      <button id="campus-btn" class="tool-btn" type="button" aria-label="Back to campus" title="Back to campus">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 4l9 6.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-5h4v5"/></svg>
-      </button>
-    </div>
-
-    <button id="report-btn" class="report-fab" type="button" hidden aria-label="Report what you see here">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-      <span>Report</span>
-    </button>
-
-    <div id="hint" class="hint" hidden>Tap the map where it is</div>
 
     <!-- In-app warning when you're near an active report -->
     <div id="nearby" class="nearby" role="alert" hidden>
@@ -59,38 +50,61 @@
           <span id="nearby-sub" class="nearby-sub"></span>
         </span>
       </button>
-      <button id="nearby-close" class="icon-btn small" type="button" aria-label="Dismiss">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      <button id="nearby-close" class="icon-btn" type="button" aria-label="Dismiss">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
 
-    <!-- At-a-glance status (bottom) -->
-    <section id="status" class="bottom-card" hidden>
-      <button id="status-main" class="status" type="button">
-        <span id="status-dot" class="dot neutral" aria-hidden="true"></span>
-        <span class="status-text">
-          <span id="status-title" class="status-title">No reports right now</span>
-          <span id="status-sub" class="status-sub">Tap Report when you see enforcement</span>
-        </span>
-        <svg id="status-chevron" class="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+    <div id="hint" class="hint" hidden>Tap the map where it is</div>
+
+    <!-- ===== Floating controls (right) ===== -->
+    <div class="float-col">
+      <button id="locate-btn" class="round-btn" type="button" aria-label="Follow my location" title="My location">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M20.9 3.1a.8.8 0 0 0-.9-.2L3.5 9.6a.8.8 0 0 0 .1 1.5l6.9 2 2 6.9a.8.8 0 0 0 1.5.1L20.9 4a.8.8 0 0 0 0-.9Z"/></svg>
       </button>
+      <button id="campus-btn" class="round-btn" type="button" aria-label="Back to RIT Kosovo" title="Back to campus">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5 12 5l10 4.5L12 14 2 9.5Z"/><path d="M6 11.6V16c0 1.3 2.7 3 6 3s6-1.7 6-3v-4.4"/></svg>
+      </button>
+      <button id="report-btn" class="report-fab" type="button" hidden aria-label="Report what you see here">
+        <span class="fab-ring" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span class="fab-label">Report</span>
+      </button>
+    </div>
+
+    <!-- ===== Bottom panel: what's happening around campus ===== -->
+    <section id="status" class="panel" hidden aria-labelledby="status-title">
+      <span class="grabber" aria-hidden="true"></span>
+      <button id="status-main" class="panel-head" type="button">
+        <span id="status-dot" class="status-orb neutral" aria-hidden="true"></span>
+        <span class="panel-head-text">
+          <span id="status-title" class="panel-title">No reports right now</span>
+          <span id="status-sub" class="panel-sub">Tap + when you see enforcement</span>
+        </span>
+        <svg id="status-chevron" class="chevron" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+      </button>
+      <div id="report-list" class="report-list" role="list" aria-label="Active reports"></div>
     </section>
 
-    <!-- Selected report (bottom) -->
-    <section id="detail" class="bottom-card" hidden aria-labelledby="detail-title">
+    <!-- ===== Selected report ===== -->
+    <section id="detail" class="panel detail" hidden aria-labelledby="detail-title">
+      <span class="grabber" aria-hidden="true"></span>
       <div class="detail-head">
-        <span id="detail-dot" class="dot" aria-hidden="true"></span>
-        <h2 id="detail-title" class="detail-title"></h2>
-        <button id="detail-close" class="icon-btn small" type="button" aria-label="Close">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        <span id="detail-dot" class="detail-icon" aria-hidden="true"></span>
+        <div class="detail-head-text">
+          <h2 id="detail-title" class="detail-title"></h2>
+          <p id="detail-meta" class="detail-meta"></p>
+        </div>
+        <button id="detail-close" class="icon-btn" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
       <p id="detail-note" class="detail-note"></p>
-      <p id="detail-meta" class="detail-meta"></p>
+      <div class="ttl" aria-hidden="true"><span id="detail-ttl" class="ttl-fill"></span></div>
       <div class="detail-actions">
-        <button id="detail-here" class="btn" type="button">Still here</button>
-        <button id="detail-gone" class="btn" type="button">Gone</button>
-        <button id="detail-delete" class="btn ghost danger" type="button">Delete</button>
+        <button id="detail-here" class="btn vote here" type="button">Still here</button>
+        <button id="detail-gone" class="btn vote gone" type="button">Gone</button>
+        <button id="detail-delete" class="btn danger" type="button">Delete</button>
       </div>
     </section>
 
@@ -105,24 +119,31 @@
     <!-- Shown when signed out -->
     <section id="signin" class="screen" hidden>
       <div class="screen-card">
-        <p class="eyebrow">RIT Kosovo</p>
+        <span class="hero-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><path d="m9.5 10 1.8 1.8L15 8.3"/></svg>
+        </span>
+        <p class="eyebrow">Ticket Watch · RIT Kosovo</p>
         <h1>Know before you park.</h1>
-        <p class="muted">Students report parking enforcement near campus. You get a heads-up when it's close.</p>
+        <ul class="perks">
+          <li><span class="perk-icon" style="--c: #d92d20">+</span>Report enforcement in two taps</li>
+          <li><span class="perk-icon" style="--c: #5b4cf5">!</span>Get a heads-up near campus</li>
+          <li><span class="perk-icon" style="--c: #12a150">2h</span>Reports vanish after 2 hours</li>
+        </ul>
         <button id="signin-btn" class="btn primary block" type="button">
-          <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5Z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7Z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2A12 12 0 0 1 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44Z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3a12 12 0 0 1-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5Z"/></svg>
+          <span class="g-badge"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5Z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7Z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2A12 12 0 0 1 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44Z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3a12 12 0 0 1-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5Z"/></svg></span>
           Continue with Google
         </button>
         <p id="signin-error" class="error" hidden></p>
-        <p class="fine">Your name is never shown on reports. Reports disappear after 2 hours.</p>
-        <p class="fine">Student project · not affiliated with RIT</p>
+        <p class="fine">Your name is never shown on reports.<br />Student project · not affiliated with RIT</p>
       </div>
     </section>
 
     <!-- New report -->
     <dialog id="report-sheet" class="sheet" aria-labelledby="report-title">
       <form id="report-form">
+        <span class="grabber" aria-hidden="true"></span>
         <div class="sheet-head">
-          <h2 id="report-title">New report</h2>
+          <h2 id="report-title">What do you see?</h2>
           <p class="muted small"><span id="report-where"></span> <button id="report-pick" class="link-btn" type="button">Choose on map instead</button></p>
         </div>
         <fieldset class="tiles">
@@ -136,7 +157,7 @@
           <span id="note-count" class="count" aria-live="polite">0/80</span>
         </div>
         <p class="reminder">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg>
           Report the place, never names or photos of officers.
         </p>
         <p id="cooldown" class="muted small center" hidden></p>
@@ -150,6 +171,7 @@
 
     <!-- Alert settings -->
     <dialog id="alerts-sheet" class="sheet" aria-labelledby="alerts-title">
+      <span class="grabber" aria-hidden="true"></span>
       <div class="row-between">
         <div>
           <h2 id="alerts-title">Alerts</h2>
@@ -182,6 +204,7 @@
 
     <!-- Account -->
     <dialog id="account-sheet" class="sheet" aria-labelledby="account-title">
+      <span class="grabber" aria-hidden="true"></span>
       <h2 id="account-title">Account</h2>
       <p class="muted small" id="account-name"></p>
       <ul class="facts small muted">

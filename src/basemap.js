@@ -16,6 +16,38 @@ const OSM_ATTRIBUTION =
 // Leaflet uses 256 px tiles, MapLibre 512 px: MapLibre zoom = Leaflet zoom - 1.
 const ZOOM_OFFSET = -1;
 
+// ---------- Cartoon day palette (night is derived from it) ----------
+const PALETTE = [
+  [/^background$/, '#f3efe6'],
+  [/^landuse-(residential|suburb)$/, 'hsla(38, 35%, 90%, 0.55)'],
+  [/^landuse-school$/, '#e6e1ff'],
+  [/^(park|landcover-grass|landcover-grass-park)$/, '#c6e9b1'],
+  [/^landcover-wood$/, '#aedd94'],
+  [/^water(-intermittent)?$/, '#8fd3f4'],
+  [/^waterway/, '#78c6ec'],
+  [/^building$/, '#d9cfc1'],        // building "sides" (Bright offsets building-top to fake 3D)
+  [/^building-top$/, '#f6f1e9'],
+  [/^(highway|bridge|tunnel)-minor-casing$/, '#d8d0c2'],
+  [/^(highway|bridge|tunnel)-minor$/, '#ffffff'],
+  [/^(highway|bridge|tunnel)-secondary-tertiary-casing$/, '#e3c36d'],
+  [/^(highway|bridge|tunnel)-secondary-tertiary$/, '#fff1b8'],
+  [/^(highway|bridge|tunnel)-(primary|trunk|trunk-primary|link)-casing$/, '#e0a82e'],
+  [/^(highway|bridge|tunnel)-(primary|trunk|trunk-primary|link)$/, '#ffd45a'],
+  [/^(highway|bridge|tunnel)-motorway(-link)?-casing$/, '#e3793a'],
+  [/^(highway|bridge|tunnel)-motorway(-link)?$/, '#ff9e5e'],
+];
+function paletteFor(id) {
+  for (const [re, c] of PALETTE) if (re.test(id)) return c;
+  return null;
+}
+
+/** Multiply the widths in a zoom-interpolated line-width expression. */
+function scaleWidth(expr, k) {
+  if (typeof expr === 'number') return expr * k;
+  if (!Array.isArray(expr) || expr[0] !== 'interpolate') return expr;
+  return expr.map((v, i) => (i >= 4 && i % 2 === 0 && typeof v === 'number' ? v * k : v));
+}
+
 /** Waze-like tuning: clear road hierarchy, almost no POI clutter, parking stays. */
 function tuneStyle(style) {
   const hide = new Set([
@@ -37,12 +69,24 @@ function tuneStyle(style) {
       continue;
     }
     const paint = { ...layer.paint };
-    // Keep OSM Bright's light background and road colours; only make main roads a
-    // touch stronger and shade campus areas so they're easy to spot.
-    if (/^(road|bridge|tunnel)_trunk_primary$/.test(layer.id)) paint['line-color'] = '#ffd96a';
-    if (/^(road|bridge|tunnel)_motorway$/.test(layer.id)) paint['line-color'] = '#f9a65a';
-    if (layer.id === 'landuse_school') paint['fill-color'] = '#e9e4f5';
+    const color = ['fill', 'line', 'background'].includes(layer.type) ? paletteFor(layer.id) : null;
+    if (color) {
+      const key = layer.type === 'line' ? 'line-color' : layer.type === 'background' ? 'background-color' : 'fill-color';
+      paint[key] = color;
+    }
+    // Chunkier roads, like a navigation app.
+    if (layer.type === 'line' && /^(highway|bridge|tunnel)-/.test(layer.id) && !/path|rail/.test(layer.id) && paint['line-width']) {
+      paint['line-width'] = scaleWidth(paint['line-width'], 1.35);
+    }
     layers.push({ ...layer, paint });
+    // Outline campus areas (RIT Kosovo shows up as a school area in OpenStreetMap).
+    if (layer.id === 'landuse-school') {
+      layers.push({
+        id: 'landuse-school-outline', type: 'line', source: layer.source, 'source-layer': layer['source-layer'],
+        filter: layer.filter, minzoom: 13,
+        paint: { 'line-color': '#8a7ff6', 'line-width': 2, 'line-dasharray': [2, 1.5] },
+      });
+    }
   }
   return { ...style, layers };
 }
@@ -179,7 +223,7 @@ const VectorLayer = L.Layer.extend({
       fadeDuration: 0,
     });
     this.ready = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('vector style load timed out')), 10000);
+      const timer = setTimeout(() => reject(new Error('vector style load timed out')), 25000); // generous for slow mobile data
       this._gl.once('load', () => { clearTimeout(timer); resolve(); });
     });
     map.on('move zoom viewreset moveend zoomend', this._sync, this);

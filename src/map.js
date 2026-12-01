@@ -8,6 +8,9 @@ let draftMarker = null;
 let meMarker = null;
 let alertCircle = null;
 const reportMarkers = new Map(); // id -> { marker, key }
+let viewOffsetY = 0; // px: shift so targets sit in the middle of the *visible* map (between top row and panel)
+
+const CAP_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5 12 5l10 4.5L12 14 2 9.5Z"/><path d="M6 11.6V16c0 1.3 2.7 3 6 3s6-1.7 6-3v-4.4"/><path d="M22 9.5V15"/></svg>';
 
 export function createMap(container) {
   const pad = 0.01; // let the edge of the reporting area scroll into view
@@ -30,9 +33,9 @@ export function createMap(container) {
   L.marker([CAMPUS.lat, CAMPUS.lng], {
     icon: L.divIcon({
       className: '',
-      html: `<div class="campus-label"><b></b><span>${CAMPUS.name}</span></div>`,
-      iconSize: [120, 16],
-      iconAnchor: [5, 8],
+      html: `<div class="campus-mark"><span class="cm-badge">${CAP_ICON}</span><span class="cm-label">${CAMPUS.name}</span></div>`,
+      iconSize: [120, 76],
+      iconAnchor: [60, 26], // badge centre sits on campus
     }),
     interactive: false,
     keyboard: false,
@@ -95,8 +98,18 @@ export function reportMarkerIds() {
   return [...reportMarkers.keys()];
 }
 
+/** Visible-centre offset in px (positive = the panel at the bottom is taller than the top row). */
+export function setViewOffset(px) {
+  viewOffsetY = Math.round(px);
+}
+
+function shifted(latlng, zoom) {
+  return map.unproject(map.project(L.latLng(latlng), zoom).add([0, viewOffsetY]), zoom);
+}
+
 export function flyTo({ lat, lng }, minZoom = 17) {
-  map.flyTo([lat, lng], Math.max(map.getZoom(), minZoom), { duration: 0.5 });
+  const z = Math.max(map.getZoom(), minZoom);
+  map.flyTo(shifted([lat, lng], z), z, { duration: 0.5 });
 }
 
 export function setDraftPin(latlng) {
@@ -118,8 +131,11 @@ export function clearDraftPin() {
   draftMarker = null;
 }
 
-export function flyToCampus() {
-  map.flyTo([CAMPUS.lat, CAMPUS.lng], CAMPUS.zoom, { duration: 0.5 });
+/** Centre RIT Kosovo in the visible part of the map. */
+export function flyToCampus({ animate = true } = {}) {
+  const target = shifted([CAMPUS.lat, CAMPUS.lng], CAMPUS.zoom);
+  if (animate) map.flyTo(target, CAMPUS.zoom, { duration: 0.6 });
+  else map.setView(target, CAMPUS.zoom, { animate: false });
 }
 
 export function showAlertCircle(lat, lng, radius) {
@@ -153,7 +169,8 @@ export function setMe({ lat, lng, accuracy }) {
 }
 
 export function centerOn({ lat, lng }, minZoom = 16) {
-  map.flyTo([lat, lng], Math.max(map.getZoom(), minZoom), { duration: 0.5 });
+  const z = Math.max(map.getZoom(), minZoom);
+  map.flyTo(shifted([lat, lng], z), z, { duration: 0.5 });
 }
 
 /** Called when the user drags the map themselves (used to leave follow mode). */

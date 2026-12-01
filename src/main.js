@@ -1,3 +1,4 @@
+import '@fontsource-variable/nunito';
 import './style.css';
 import { isConfigured } from './firebase.js';
 import * as authApi from './auth.js';
@@ -8,10 +9,10 @@ import { initAlertsPanel, alertsSignedIn, alertsSigningOut } from './alertsPanel
 import {
   CAMPUS, REPORT_TYPES, REPORT_TTL_MS, COOLDOWN_MS, FRESH_MS, NOTE_MAX, NEARBY_WARN_M, typeIcon,
 } from './config.js';
-import { $, toast, timeAgo, formatDuration, friendlyError } from './ui.js';
+import { $, el, toast, timeAgo, formatDuration, friendlyError } from './ui.js';
 import {
   createMap, onMapTap, onUserPan, isInArea, setDraftPin, clearDraftPin, flyToCampus, flyTo, centerOn, setMe,
-  upsertReportMarker, removeReportMarker, reportMarkerIds,
+  upsertReportMarker, removeReportMarker, reportMarkerIds, setViewOffset,
 } from './map.js';
 
 const api = { ...authApi, ...reportsApi };
@@ -26,15 +27,34 @@ let following = false;       // keep the map centred on the blue dot
 const votes = new Map();     // report id -> 'here' | 'gone' (this user's vote)
 const warned = new Set();    // report ids we already showed a nearby warning for
 let pendingDeepLink = new URLSearchParams(location.search).get('report');
+let centeredOnce = false;
+const CAMPUS_WATCH_M = 600; // the top chip summarises reports this close to campus
 
 // ---------------- Map + location ----------------
 createMap($('#map'));
 for (const el of document.querySelectorAll('.tile-icon')) el.innerHTML = typeIcon(el.dataset.type, 26);
 
-$('#campus-btn').addEventListener('click', () => {
+const goCampus = () => {
   following = false;
   flyToCampus();
-});
+};
+$('#campus-btn').addEventListener('click', goCampus);
+$('#campus-chip').addEventListener('click', goCampus);
+
+// Keep the floating buttons above the bottom panel, and treat the middle of the
+// *visible* map (between the top row and the panel) as "the centre".
+function syncPanel() {
+  const open = [$('#detail'), $('#status')].find((p) => !p.hidden);
+  const h = open ? open.offsetHeight : 0;
+  const wide = matchMedia('(min-width: 760px)').matches;
+  document.documentElement.style.setProperty('--panel-h', `${wide ? 0 : h}px`);
+  const topH = $('.top').getBoundingClientRect().bottom;
+  setViewOffset(wide ? 0 : (h - topH) / 2);
+}
+const panelObserver = new ResizeObserver(syncPanel);
+panelObserver.observe($('#status'));
+panelObserver.observe($('#detail'));
+addEventListener('resize', syncPanel);
 $('#locate-btn').addEventListener('click', async () => {
   try {
     const p = await loc.getPosition();
@@ -127,6 +147,11 @@ function start() {
         toast(friendlyError(err));
       },
     );
+    syncPanel();
+    if (!centeredOnce && !pendingDeepLink) {
+      centeredOnce = true;
+      flyToCampus({ animate: false }); // open on RIT Kosovo, centred in the visible map
+    }
     api.getLastReportAt(user.uid).then((t) => (lastReportAt = t)).catch(() => {});
     alertsSignedIn(user);
     // Show the blue dot right away if location was allowed before (no prompt).
@@ -182,7 +207,7 @@ async function reportHere() {
   if (!currentUser) return;
   if (selectedId) selectReport(null);
   const btn = $('#report-btn');
-  const label = btn.querySelector('span');
+  const label = btn.querySelector('.fab-label');
   btn.disabled = true;
   label.textContent = 'Locating…';
   try {
@@ -327,21 +352,58 @@ function render() {
 }
 
 function renderStatus(live) {
+  const me = loc.lastPosition(120000);
+  const from = me && isInArea(me) ? me : CAMPUS;
   const latest = live[0];
-  const dot = $('#status-dot');
+  const orb = $('#status-dot');
   $('#status-chevron').toggleAttribute('hidden', !latest); // SVG has no .hidden property
   $('#status-main').disabled = !latest;
+
   if (!latest) {
-    dot.className = 'dot neutral';
-    $('#status-title').textContent = 'No reports in the last 2 hours';
-    $('#status-sub').textContent = 'Tap Report when you see enforcement';
-    return;
+    orb.className = 'status-orb neutral';
+    orb.style.removeProperty('--c');
+    $('#status-title').textContent = 'All quiet around campus';
+    $('#status-sub').textContent = 'No reports in the last 2 hours · tap + to add one';
+  } else {
+    const t = REPORT_TYPES[latest.type] || REPORT_TYPES.enforcement;
+    orb.className = 'status-orb';
+    orb.style.setProperty('--c', t.color);
+    $('#status-title').textContent = `${t.status} · ${timeAgo(latest.createdAt)}`;
+    $('#status-sub').textContent = live.length === 1 ? '1 active report around campus' : `${live.length} active reports around campus`;
   }
-  const t = REPORT_TYPES[latest.type] || REPORT_TYPES.enforcement;
-  dot.className = 'dot';
-  dot.style.setProperty('--c', t.color);
-  $('#status-title').textContent = `${t.status} · ${timeAgo(latest.createdAt)}`;
-  $('#status-sub').textContent = live.length === 1 ? '1 active report nearby' : `${live.length} active reports nearby`;
+
+  // Swipeable cards, nearest first
+  const sorted = live
+    .map((r) => ({ r, d: loc.distanceM(from, r) }))
+    .sort((a, b) => a.d - b.d);
+  $('#report-list').replaceChildren(...sorted.map(({ r, d }) => {
+    const t = REPORT_TYPES[r.type] || REPORT_TYPES.enforcement;
+    const icon = el('span', { class: 'rcard-icon', 'aria-hidden': 'true' });
+    icon.innerHTML = typeIcon(r.type, 20);
+    const sub = [`${fmtDistance(d)} away`, pinAge(r.createdAt)];
+    if (r.confirmCount) sub.push(`${r.confirmCount} still here`);
+    return el('button', {
+      class: 'rcard', type: 'button', role: 'listitem', style: `--c:${t.color}`,
+      onclick: () => selectReport(r.id, { fly: true }),
+    }, icon, el('span', { class: 'rcard-text' }, el('span', { class: 'rcard-title' }, t.short), el('span', { class: 'rcard-sub' }, sub.join(' · '))));
+  }));
+
+  // Top chip: what's happening right around RIT Kosovo
+  const near = live
+    .filter((r) => r.type !== 'clear')
+    .map((r) => ({ r, d: loc.distanceM(CAMPUS, r) }))
+    .filter((x) => x.d <= CAMPUS_WATCH_M)
+    .sort((a, b) => (a.r.type === b.r.type ? a.d - b.d : a.r.type === 'enforcement' ? -1 : 1));
+  if (near.length) {
+    const { r, d } = near[0];
+    const t = REPORT_TYPES[r.type];
+    $('#chip-status').textContent = d < 150 ? `${t.short} · on campus` : `${t.short} · ${fmtDistance(d)}`;
+    $('#chip-dot').style.setProperty('--c', t.color);
+  } else {
+    $('#chip-status').textContent = 'All clear';
+    $('#chip-dot').style.setProperty('--c', 'var(--green)');
+  }
+  syncPanel();
 }
 
 // ---------------- Nearby warning ----------------
@@ -466,6 +528,7 @@ function selectReport(id, { fly = false } = {}) {
     }
   }
   if (prev !== selectedId) render();
+  syncPanel();
 }
 
 function renderDetail() {
@@ -476,6 +539,9 @@ function renderDetail() {
   const expiresIn = REPORT_TTL_MS - (Date.now() - r.createdAt);
 
   $('#detail-dot').style.setProperty('--c', t.color);
+  $('#detail-dot').innerHTML = typeIcon(r.type, 26);
+  $('#detail-ttl').style.setProperty('--c', t.color);
+  $('#detail-ttl').style.width = `${Math.max(0, Math.min(100, (expiresIn / REPORT_TTL_MS) * 100))}%`;
   $('#detail-title').textContent = t.label;
   $('#detail-note').textContent = r.note ? `“${r.note}”` : '';
 

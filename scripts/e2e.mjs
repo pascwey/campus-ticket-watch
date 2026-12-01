@@ -1,0 +1,234 @@
+// End-to-end test in real Chrome against the Firebase emulators, with simulated GPS.
+//
+//   1. npm run dev:emulators      (in one terminal)
+//   2. npm run test:e2e           (in another)
+//
+// Env: CHROME_PATH (default: Chrome on Windows), E2E_URL, E2E_OUT (screenshot folder).
+import puppeteer from 'puppeteer-core';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const URL = process.env.E2E_URL || 'http://localhost:5173/';
+const ORIGIN = new globalThis.URL(URL).origin;
+const OUT = process.env.E2E_OUT || join(tmpdir(), 'ticket-watch-e2e');
+mkdirSync(OUT, { recursive: true });
+const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const shot = (page, name) => page.screenshot({ path: join(OUT, name) });
+
+// Positions (all inside the ~3 km campus area)
+const SPOT = { latitude: 42.6690, longitude: 21.1945, accuracy: 15 };  // ~200 m SE of campus
+const NEAR = { latitude: 42.6693, longitude: 21.1951, accuracy: 15 };  // ~55 m from SPOT
+
+const logs = [];
+const results = [];
+const check = (name, ok, extra = '') => { results.push({ name, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`); };
+const RUN = Date.now().toString(36);
+const U = (n) => n + RUN; // fresh users each run (no rate-limit leftovers)
+
+async function waitForServer() {
+  for (let i = 0; i < 90; i++) {
+    try { if ((await fetch(URL)).ok) return; } catch {}
+    await sleep(1000);
+  }
+  throw new Error(`dev server not reachable at ${URL} — run "npm run dev:emulators" first`);
+}
+function watch(page, who) {
+  page.on('console', (m) => { if (['error', 'warn', 'warning'].includes(m.type())) logs.push(`[${who}] console.${m.type()}: ${m.text()}`); });
+  page.on('pageerror', (e) => logs.push(`[${who}] PAGE ERROR: ${e.message}`));
+  page.on('response', (r) => { if (r.status() >= 400) logs.push(`[${who}] HTTP ${r.status()}: ${r.url().slice(0, 120)}`); });
+}
+const toastHas = (page, text, timeout = 8000) =>
+  page.waitForFunction((t) => { const el = document.querySelector('#toast'); return !el.hidden && el.textContent.includes(t); }, { timeout }, text)
+    .then(() => true, () => false);
+const text = (page, sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => '');
+const visible = (page, sel) => page.$eval(sel, (e) => !e.closest('[hidden]') && getComputedStyle(e).display !== 'none').catch(() => false);
+const pinCount = (p) => p.$$eval('.pin:not(.draft)', (m) => m.length);
+const waitPins = (p, n, timeout = 8000) => p.waitForFunction((n) => document.querySelectorAll('.pin:not(.draft)').length === n, { timeout }, n).then(() => true, () => false);
+const signInAs = async (p, who) => {
+  await p.evaluate(async () => { if (window.__ctwDevSignOut) await window.__ctwDevSignOut(); });
+  await sleep(400);
+  await p.evaluate((u) => window.__ctwDevSignIn(u), who);
+  await p.waitForFunction(() => document.querySelector('#signin').hidden, { timeout: 10000 });
+  await sleep(1200);
+};
+const pickTile = (p, type) => p.click(`.tile:has(input[value="${type}"])`);
+
+await waitForServer();
+const browser = await puppeteer.launch({
+  executablePath: CHROME, headless: true,
+  args: ['--no-first-run', '--lang=en-US', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+});
+
+try {
+  // ---------- Alice: phone, light mode, standing at SPOT ----------
+  const ctxA = await browser.createBrowserContext();
+  await ctxA.overridePermissions(ORIGIN, ['geolocation']);
+  const a = await ctxA.newPage();
+  watch(a, 'alice');
+  await a.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+  await a.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true });
+  await a.setGeolocation(SPOT);
+  await a.goto(URL, { waitUntil: 'networkidle2' });
+  check('sign-in screen shown when signed out', await visible(a, '#signin'));
+  await shot(a, 'light-1-signin.png');
+  await signInAs(a, U('alice'));
+  await a.waitForFunction(() => document.querySelector('.vector-base canvas') || document.querySelectorAll('.leaflet-tile-loaded').length > 3, { timeout: 30000 }).catch(() => {});
+  check('base map loads', await a.evaluate(() => Boolean(document.querySelector('.vector-base canvas'))), 'vector');
+  check('OSM attribution shown', (await text(a, '.leaflet-control-attribution')).includes('OpenStreetMap contributors'));
+  check('rounded font loaded', await a.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px "Nunito Variable"'); }));
+  check('campus chip names RIT Kosovo', /RIT Kosovo/.test(await text(a, '#campus-chip')), await text(a, '#campus-chip'));
+  const centred = await a.evaluate(() => {
+    const m = document.querySelector('.campus-mark .cm-badge')?.getBoundingClientRect();
+    const top = document.querySelector('.top').getBoundingClientRect().bottom;
+    const panel = document.querySelector('#status').getBoundingClientRect().top;
+    if (!m) return null;
+    const mid = (top + panel) / 2;
+    return { dx: Math.round(m.x + m.width / 2 - innerWidth / 2), dy: Math.round(m.y + m.height / 2 - mid) };
+  });
+  check('opens centred on RIT Kosovo (visible map area)', centred && Math.abs(centred.dx) < 40 && Math.abs(centred.dy) < 40, JSON.stringify(centred));
+  check('Report button visible', await visible(a, '#report-btn'));
+  await a.waitForSelector('.me-dot', { timeout: 6000 }).then(() => check('blue location dot shown (permission already granted)', true), () => check('blue location dot shown (permission already granted)', false));
+  await sleep(1500);
+  await shot(a, 'light-2-home.png');
+  const before = await pinCount(a);
+
+  // Report button -> at my location
+  await a.click('#report-btn');
+  await a.waitForSelector('#report-sheet[open]', { timeout: 15000 });
+  check('Report button opens form at my location', (await text(a, '#report-where')).includes('At your location'), await text(a, '#report-where'));
+  check('form has 3 big type tiles with icons', (await a.$$eval('.tile .tile-icon svg', (e) => e.length)) === 3);
+  check('form shows officer-privacy reminder', (await text(a, '#report-sheet .reminder')).includes('never names or photos of officers'));
+  check('post disabled until a type is picked', await a.$eval('#report-submit', (e) => e.disabled));
+  await a.type('#note', 'x'.repeat(100));
+  check('note limited to 80 chars', (await a.$eval('#note', (e) => e.value.length)) === 80);
+  await a.$eval('#note', (e) => { e.value = ''; e.dispatchEvent(new Event('input')); });
+  await a.type('#note', 'White car by the main gate');
+  await pickTile(a, 'enforcement');
+  await shot(a, 'light-3-form.png');
+  await a.click('#report-submit');
+  check('report posts', await toastHas(a, 'Posted'));
+  check('pin appears on map', await waitPins(a, before + 1));
+  check('pin has type icon + age badge', await a.evaluate(() => [...document.querySelectorAll('.pin:not(.draft)')].some((p) => p.querySelector('.pin-head svg') && p.querySelector('.pin-age')?.textContent === 'now')));
+  check('panel shows report cards', (await a.$$('.rcard')).length >= 1, await text(a, '.rcard'));
+  check('campus chip warns about nearby enforcement', /Enforcement/.test(await text(a, '#chip-status')), await text(a, '#chip-status'));
+  await sleep(2500);
+  await shot(a, 'light-4-reported.png');
+
+  // "Choose on map instead"
+  const box = await a.$eval('#report-btn', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, disabled: e.disabled }; });
+  const hit = await a.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return e?.closest('button')?.id || e?.className?.baseVal || e?.className || e?.tagName; }, box);
+  await a.click('#report-btn');
+  const okSheet = await a.waitForSelector('#report-sheet[open]', { timeout: 15000 }).then(() => true, () => false);
+  if (!okSheet) {
+    await shot(a, 'debug-report-btn.png');
+    console.log('DEBUG report-btn:', JSON.stringify(box), 'element at centre:', hit, '| hint:', await text(a, '#hint'), '| toast:', await text(a, '#toast'));
+    throw new Error('Report button did not open the form');
+  }
+  await a.click('#report-pick');
+  await sleep(300);
+  check('"Choose on map instead" closes form and shows hint', !(await a.$('#report-sheet[open]')) && (await visible(a, '#hint')), await text(a, '#hint'));
+
+  // Rate limit via map tap
+  const vw = await a.evaluate(() => ({ x: innerWidth / 2, y: innerHeight / 2 }));
+  await a.mouse.click(vw.x - 80, vw.y - 150);
+  const opened = await a.waitForSelector('#report-sheet[open]', { timeout: 5000 }).then(() => true, () => false);
+  if (!opened) {
+    await shot(a, 'debug-map-tap.png');
+    console.log('DEBUG at tap:', await a.evaluate((x, y) => { const e = document.elementFromPoint(x, y); return e && (e.id || e.className?.baseVal || e.className); }, vw.x - 80, vw.y - 150),
+      '| detail hidden:', await a.$eval('#detail', (e) => e.hidden), '| hint:', await text(a, '#hint'));
+    throw new Error('map tap did not open the report form');
+  }
+  check('map tap opens form with distance from campus', /from campus|On campus/.test(await text(a, '#report-where')), await text(a, '#report-where'));
+  await pickTile(a, 'tickets');
+  const cooldown = await a.$eval('#cooldown', (e) => (e.hidden ? '' : e.textContent));
+  check('5-minute cooldown shown in form', cooldown.includes('post again') && (await a.$eval('#report-submit', (e) => e.disabled)), cooldown);
+  await a.$eval('#report-submit', (e) => (e.disabled = false)); // bypass the UI: rules must still reject
+  await a.click('#report-submit');
+  await a.waitForFunction(() => !document.querySelector('#report-error').hidden, { timeout: 8000 }).catch(() => {});
+  check('server rules block 2nd report within 5 min', (await text(a, '#report-error')).includes('too fast'));
+  await a.click('#report-cancel');
+
+  // ---------- Bob: desktop, dark mode, walks near the report ----------
+  const ctxB = await browser.createBrowserContext();
+  await ctxB.overridePermissions(ORIGIN, ['geolocation']);
+  const b = await ctxB.newPage();
+  watch(b, 'bob');
+  await b.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+  await b.setViewport({ width: 1280, height: 800 });
+  await b.setGeolocation(NEAR);
+  await b.goto(URL, { waitUntil: 'networkidle2' });
+  await signInAs(b, U('bob'));
+  await b.waitForSelector('.pin:not(.draft)', { timeout: 10000 });
+  check('other users see the report live', true);
+  const warnedOk = await b.waitForFunction(() => !document.querySelector('#nearby').hidden, { timeout: 10000 }).then(() => true, () => false);
+  check('nearby warning appears within 150 m', warnedOk, await text(b, '#nearby'));
+  await sleep(1500);
+  await shot(b, 'dark-5-nearby.png');
+  await b.click('#nearby-open');
+  await b.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
+  const detail = await text(b, '#detail');
+  check('tapping warning opens details (type, note, distance)', /Enforcement here now/.test(detail) && /main gate/.test(detail) && /from you/.test(detail), detail);
+  check('details show time-left bar', await b.$eval('#detail-ttl', (e) => parseFloat(e.style.width) > 90));
+  check('non-owner sees Still here + Gone, no Delete', (await visible(b, '#detail-here')) && (await visible(b, '#detail-gone')) && !(await visible(b, '#detail-delete')));
+  await sleep(500);
+  await b.click('#detail-here');
+  check('"Still here" works', await toastHas(b, 'Thanks for confirming'));
+  await b.waitForFunction(() => /1 still here/.test(document.querySelector('#detail-meta').textContent), { timeout: 5000 })
+    .then(() => check('vote count updates live', true), () => check('vote count updates live', false));
+  check('after voting: one vote only', (await b.$eval('#detail-here', (e) => e.disabled)) && !(await visible(b, '#detail-gone')), await text(b, '#detail-here'));
+  await shot(b, 'dark-6-detail.png');
+
+  await b.mouse.click(700, 300);
+  await sleep(300);
+  check('map tap closes details (no accidental report)', (await visible(b, '#status')) && !(await b.$('#report-sheet[open]')));
+
+  await b.click('#alerts-btn');
+  await b.waitForSelector('#alerts-sheet[open]');
+  await sleep(300);
+  check('alerts: default 500 m around campus', await b.$eval('[data-radius="500"]', (e) => e.getAttribute('aria-checked') === 'true'));
+  await b.click('#alerts-close');
+
+  // ---------- Alice deletes (two taps) ----------
+  await a.click('#status-main');
+  await a.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
+  check('owner sees "Your report" + Delete only', /Your report/.test(await text(a, '#detail-meta')) && (await visible(a, '#detail-delete')) && !(await visible(a, '#detail-here')));
+  await shot(a, 'light-7-own-detail.png');
+  await a.click('#detail-delete');
+  await a.click('#detail-delete');
+  check('owner can delete', await toastHas(a, 'Report deleted'));
+  check('deletion syncs to other users', await waitPins(b, before));
+
+  // ---------- "Gone": Dave reports, Carol + Erin say it's gone ----------
+  await b.setGeolocation(SPOT);
+  await signInAs(b, U('dave'));
+  await b.click('#report-btn');
+  await b.waitForSelector('#report-sheet[open]', { timeout: 15000 });
+  await pickTile(b, 'tickets');
+  await b.click('#report-submit');
+  check('second report (tickets) posts', await toastHas(b, 'Posted'));
+  check('second pin appears', await waitPins(b, before + 1));
+  for (const voter of ['carol', 'erin']) {
+    await signInAs(b, U(voter));
+    await b.click('#status-main');
+    await b.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
+    await sleep(500);
+    await b.click('#detail-gone');
+    check(`${voter} votes "Gone"`, await toastHas(b, 'marked as gone'));
+  }
+  check('2 "Gone" votes clear the report', await waitPins(b, before));
+
+  const sw = await a.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL || null);
+  check('service worker registered', Boolean(sw));
+} finally {
+  await browser.close();
+}
+
+console.log('\n---- Console errors / warnings / failed requests ----');
+const noise = /channel\?VER=8|createReport failed: FirebaseError: PERMISSION_DENIED/; // expected: rate-limit bypass test
+const real = logs.filter((l) => !noise.test(l));
+console.log(real.length ? real.join('\n') : '(none besides the expected rate-limit denial)');
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} checks passed. Screenshots: ${OUT}`);
+process.exit(failed ? 1 : 0);
