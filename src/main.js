@@ -95,6 +95,7 @@ function start() {
   if (import.meta.env.VITE_USE_EMULATORS === 'true') {
     window.__ctwDevSignIn = api.devSignIn;
     window.__ctwDevSignOut = api.signOut;
+    window.__ctwDevIdToken = api.devIdToken;
   }
   wireAccount();
   wireReportForm();
@@ -154,9 +155,27 @@ function start() {
     }
     api.getLastReportAt(user.uid).then((t) => (lastReportAt = t)).catch(() => {});
     alertsSignedIn(user);
+    if (!(await checkSession())) return;
     // Show the blue dot right away if location was allowed before (no prompt).
     if (await loc.locationAllowed()) loc.startTracking();
   });
+}
+
+// ---------------- Connection helpers ----------------
+const CONFIRM_WAIT_MS = 8000;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Resolves to 'ok' when the server confirms, or 'pending' if that takes too long. */
+function confirmedOrPending(promise) {
+  return Promise.race([promise.then(() => 'ok'), wait(CONFIRM_WAIT_MS).then(() => 'pending')]);
+}
+
+/** Signs out with a clear message if the saved login can no longer be renewed. */
+async function checkSession() {
+  if (await api.ensureSession()) return true;
+  $('#signin-error').textContent = 'Your session expired. Please sign in again.';
+  $('#signin-error').hidden = false;
+  return false;
 }
 
 // ---------------- Account ----------------
@@ -205,6 +224,7 @@ function hideHint() {
 /** Report button: place the report where you're standing. */
 async function reportHere() {
   if (!currentUser) return;
+  if (!(await checkSession())) return;
   if (selectedId) selectReport(null);
   const btn = $('#report-btn');
   const label = btn.querySelector('.fab-label');
@@ -260,10 +280,23 @@ function wireReportForm() {
     submit.disabled = true;
     submit.textContent = 'Posting…';
     try {
-      await api.createReport({ type, note: note.value.slice(0, NOTE_MAX), lat: draft.lat, lng: draft.lng });
+      const { committed } = api.createReport({ type, note: note.value.slice(0, NOTE_MAX), lat: draft.lat, lng: draft.lng });
+      const outcome = await confirmedOrPending(committed);
       lastReportAt = Date.now();
       sheet.close();
-      toast('Posted. Students nearby will be alerted.');
+      if (outcome === 'ok') {
+        toast('Posted. Students nearby will be alerted.');
+      } else {
+        // Saved on this device; Firestore sends it when the connection is back.
+        toast('Connection is slow or offline. Your report will post automatically.', 6000);
+        committed
+          .then(() => toast('Your report is posted. Students nearby will be alerted.'))
+          .catch((err) => {
+            console.error('createReport failed later:', err);
+            toast(`Your report couldn't be posted: ${friendlyError(err)}`, 7000);
+            api.getLastReportAt(currentUser.uid).then((t) => (lastReportAt = t)).catch(() => {});
+          });
+      }
     } catch (err) {
       console.error('createReport failed:', err);
       errorEl.textContent = friendlyError(err);
@@ -487,9 +520,18 @@ async function vote(kind) {
   $('#detail-here').disabled = true;
   $('#detail-gone').disabled = true;
   try {
-    await api.voteReport(id, kind);
+    const committed = api.voteReport(id, kind);
+    const outcome = await confirmedOrPending(committed);
     votes.set(id, kind);
-    toast(kind === 'here' ? 'Thanks for confirming' : 'Thanks, marked as gone');
+    if (outcome === 'ok') {
+      toast(kind === 'here' ? 'Thanks for confirming' : 'Thanks, marked as gone');
+    } else {
+      toast('Connection is slow or offline. Your vote will be sent automatically.', 6000);
+      committed.catch((err) => {
+        votes.delete(id);
+        toast(`Your vote couldn't be sent: ${friendlyError(err)}`, 7000);
+      });
+    }
   } catch (err) {
     console.error('vote failed:', err);
     if (err.code === 'permission-denied') {

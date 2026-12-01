@@ -36,6 +36,36 @@ export async function devSignIn(sub) {
   return signInWithCredential(auth, GoogleAuthProvider.credential(fakeIdToken));
 }
 
+/** Emulator-only: current ID token (lets tests delete the account server-side). */
+export function devIdToken() {
+  if (import.meta.env.VITE_USE_EMULATORS !== 'true') throw new Error('devIdToken is emulator-only');
+  return auth.currentUser?.getIdToken();
+}
+
+const DEAD_SESSION_CODES = new Set([
+  'auth/invalid-refresh-token', 'auth/user-token-expired', 'auth/user-not-found',
+  'auth/user-disabled', 'auth/invalid-user-token', 'auth/user-deleted',
+]);
+
+/**
+ * Checks the current login can still be renewed. Returns false (after signing out)
+ * when it can't, e.g. the account was deleted or the local test server was reset.
+ * Network errors count as "still valid": the app keeps working offline.
+ */
+export async function ensureSession() {
+  const user = auth.currentUser;
+  if (!user) return false;
+  try {
+    await user.getIdToken(true);
+    return true;
+  } catch (err) {
+    if (!DEAD_SESSION_CODES.has(err.code)) return true;
+    console.warn('Session expired:', err.code);
+    await fbSignOut(auth);
+    return false;
+  }
+}
+
 export function signOut() {
   return fbSignOut(auth);
 }

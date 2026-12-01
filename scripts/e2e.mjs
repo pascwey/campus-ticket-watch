@@ -39,6 +39,7 @@ function watch(page, who) {
   page.on('pageerror', (e) => logs.push(`[${who}] PAGE ERROR: ${e.message}`));
   page.on('response', (r) => { if (r.status() >= 400) logs.push(`[${who}] HTTP ${r.status()}: ${r.url().slice(0, 120)}`); });
 }
+const clearToast = (page) => page.evaluate(() => { document.querySelector('#toast').hidden = true; });
 const toastHas = (page, text, timeout = 8000) =>
   page.waitForFunction((t) => { const el = document.querySelector('#toast'); return !el.hidden && el.textContent.includes(t); }, { timeout }, text)
     .then(() => true, () => false);
@@ -107,6 +108,7 @@ try {
   await a.type('#note', 'White car by the main gate');
   await pickTile(a, 'enforcement');
   await shot(a, 'light-3-form.png');
+  await clearToast(a);
   await a.click('#report-submit');
   check('report posts', await toastHas(a, 'Posted'));
   check('pin appears on map', await waitPins(a, before + 1));
@@ -173,6 +175,7 @@ try {
   check('details show time-left bar', await b.$eval('#detail-ttl', (e) => parseFloat(e.style.width) > 90));
   check('non-owner sees Still here + Gone, no Delete', (await visible(b, '#detail-here')) && (await visible(b, '#detail-gone')) && !(await visible(b, '#detail-delete')));
   await sleep(500);
+  await clearToast(b);
   await b.click('#detail-here');
   check('"Still here" works', await toastHas(b, 'Thanks for confirming'));
   await b.waitForFunction(() => /1 still here/.test(document.querySelector('#detail-meta').textContent), { timeout: 5000 })
@@ -214,10 +217,45 @@ try {
     await b.click('#status-main');
     await b.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
     await sleep(500);
+    await clearToast(b);
     await b.click('#detail-gone');
     check(`${voter} votes "Gone"`, await toastHas(b, 'marked as gone'));
   }
   check('2 "Gone" votes clear the report', await waitPins(b, before));
+
+  // ---------- No connection: the post waits, then goes through ----------
+  await signInAs(b, U('frank'));
+  const pinsBeforeOffline = await pinCount(b);
+  let blockFirestore = true;
+  await b.setRequestInterception(true);
+  b.on('request', (req) => (blockFirestore && req.url().includes(':8085/') ? req.abort('internetdisconnected') : req.continue()));
+  await sleep(1500);
+  await b.click('#report-btn');
+  await b.waitForSelector('#report-sheet[open]', { timeout: 15000 });
+  await pickTile(b, 'enforcement');
+  await clearToast(b);
+  await b.click('#report-submit');
+  check('offline: app says it will post later (no endless "Posting…")', await toastHas(b, 'will post automatically', 15000));
+  check('offline: form closed', !(await b.$('#report-sheet[open]')));
+  blockFirestore = false;
+  const posted = await toastHas(b, 'Your report is posted', 75000);
+  check('back online: report actually posts', posted, posted ? '' : 'last toast: ' + (await text(b, '#toast')) + ' | navigator.onLine=' + (await b.evaluate(() => navigator.onLine)));
+  check('back online: pin appears', await waitPins(b, pinsBeforeOffline + 1, 15000));
+
+  // ---------- Dead login: account removed on the server ----------
+  await signInAs(b, U('gina'));
+  const deleted = await b.evaluate(async () => {
+    const idToken = await window.__ctwDevIdToken();
+    const r = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:delete?key=demo-api-key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken }),
+    });
+    return r.ok;
+  });
+  check('test setup: account deleted on the server', deleted);
+  await b.click('#report-btn');
+  const backToSignIn = await b.waitForFunction(() => !document.querySelector('#signin').hidden, { timeout: 10000 }).then(() => true, () => false);
+  check('dead login: Report signs you out instead of hanging', backToSignIn);
+  check('dead login: clear message shown', /session expired/i.test(await text(b, '#signin-error')), await text(b, '#signin-error'));
 
   const sw = await a.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL || null);
   check('service worker registered', Boolean(sw));

@@ -64,8 +64,12 @@ export async function getLastReportAt(uid) {
 /**
  * Creates a report and updates the user's rate-limit doc in one atomic batch.
  * firestore.rules rejects the whole batch if the last report was < 5 min ago.
+ *
+ * The write is applied locally right away; `committed` settles when the server
+ * confirms (or rejects) it. Offline, that can take until the connection is back,
+ * so callers shouldn't block the UI on it forever.
  */
-export async function createReport({ type, note, lat, lng }) {
+export function createReport({ type, note, lat, lng }) {
   const uid = auth.currentUser.uid;
   if (!REPORT_TYPES[type]) throw new Error('Pick what you saw.');
   const cleanNote = (note || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX);
@@ -83,10 +87,11 @@ export async function createReport({ type, note, lat, lng }) {
     goneCount: 0,
   });
   batch.set(doc(db, 'limits', uid), { lastReportAt: serverTimestamp(), lastReportId: reportRef.id });
-  await batch.commit();
-
-  notifyNearby(reportRef.id); // fire-and-forget
-  return reportRef.id;
+  const committed = batch.commit().then(() => {
+    notifyNearby(reportRef.id); // fire-and-forget, once the server has it
+    return reportRef.id;
+  });
+  return { id: reportRef.id, committed };
 }
 
 /** Ask the Vercel function to push this report to nearby subscribers. */
@@ -121,7 +126,7 @@ export async function voteReport(reportId, vote) {
   batch.update(reportRef, vote === 'here'
     ? { confirmCount: increment(1), lastConfirmedAt: serverTimestamp() }
     : { goneCount: increment(1), lastGoneAt: serverTimestamp() });
-  await batch.commit();
+  return batch.commit(); // resolves when the server confirms
 }
 
 export function deleteReport(reportId) {
