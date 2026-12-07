@@ -2,10 +2,14 @@ rules_version = '2';
 
 // Campus Ticket Watch security rules.
 // - Signed-in users can read all reports.
-// - Users can only create reports as themselves, max 1 per 5 minutes.
-// - Only the owner can delete a report. Anyone signed in can confirm ("Still here") once.
+// - Users create reports only as themselves: max 3 per 15 minutes, at least 30 s apart.
+// - Owners can fix their own report (type, note, small move) for 10 minutes, until
+//   someone votes on it. Only the owner can delete it.
+// - Everyone else can vote once per report: "Still here" or "Gone".
+// - Notes: max 80 characters, no links.
 // - Private per-user docs (rate limit, alert settings) are owner-only.
 // The Vercel push function uses the Admin SDK, which bypasses these rules.
+// Keep the numbers in sync with src/config.js.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -13,11 +17,18 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isUser(uid) { return signedIn() && request.auth.uid == uid; }
 
-    // ~3 km around the RIT Kosovo campus (42.6704, 21.1923). Keep in sync with src/config.js.
+    // ~3 km around the RIT Kosovo campus (42.6704, 21.1923).
     function inArea(lat, lng) {
       return lat is number && lng is number
         && lat > 42.645 && lat < 42.695
         && lng > 21.157 && lng < 21.227;
+    }
+
+    function validType(t) { return t in ['enforcement', 'tickets', 'clear']; }
+
+    // Short, and no links (stops the notes being used for spam).
+    function validNote(n) {
+      return n is string && n.size() <= 80 && !n.matches('(?i).*(https?://|www[.]).*');
     }
 
     function notExpired(report) {
@@ -42,6 +53,32 @@ service cloud.firestore {
         && request.resource.data.lastGoneAt == request.time;
     }
 
+    // Someone else votes, once, on a live report (a new confirms/{uid} doc in the same batch).
+    function voteUpdate(reportId) {
+      return signedIn()
+        && resource.data.uid != request.auth.uid
+        && notExpired(resource.data)
+        && !exists(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid))
+        && (hereVote(reportId) || goneVote(reportId));
+    }
+
+    // The owner fixes a mistake: within 10 minutes, before anyone has voted,
+    // and only a small move (about 200 m).
+    function ownerEdit() {
+      return isUser(resource.data.uid)
+        && request.time < resource.data.createdAt + duration.value(10, 'm')
+        && resource.data.confirmCount == 0
+        && resource.data.get('goneCount', 0) == 0
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['type', 'note', 'lat', 'lng', 'editedAt'])
+        && validType(request.resource.data.type)
+        && validNote(request.resource.data.note)
+        && inArea(request.resource.data.lat, request.resource.data.lng)
+        && math.abs(request.resource.data.lat - resource.data.lat) < 0.0018
+        && math.abs(request.resource.data.lng - resource.data.lng) < 0.0025
+        && request.resource.data.editedAt == request.time;
+    }
+
     // ---------- Reports ----------
     match /reports/{reportId} {
       allow read: if signedIn();
@@ -51,9 +88,8 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['uid', 'type', 'note', 'lat', 'lng', 'createdAt', 'confirmCount', 'goneCount'])
         && request.resource.data.goneCount == 0
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.type in ['enforcement', 'tickets', 'clear']
-        && request.resource.data.note is string
-        && request.resource.data.note.size() <= 80
+        && validType(request.resource.data.type)
+        && validNote(request.resource.data.note)
         && inArea(request.resource.data.lat, request.resource.data.lng)
         && request.resource.data.createdAt == request.time
         && request.resource.data.confirmCount == 0
@@ -61,15 +97,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/limits/$(request.auth.uid)).data.lastReportAt == request.time
         && getAfter(/databases/$(database)/documents/limits/$(request.auth.uid)).data.lastReportId == reportId;
 
-      // A vote: "Still here" bumps confirmCount, "Gone" bumps goneCount. Each user votes
-      // once per report (a new confirms/{uid} doc must be written in the same batch),
-      // and never on their own report.
-      allow update: if signedIn()
-        && resource.data.uid != request.auth.uid
-        && notExpired(resource.data)
-        && !exists(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid))
-        && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirms/$(request.auth.uid))
-        && (hereVote(reportId) || goneVote(reportId));
+      allow update: if voteUpdate(reportId) || ownerEdit();
 
       allow delete: if isUser(resource.data.uid);
 
@@ -90,17 +118,35 @@ service cloud.firestore {
       }
     }
 
-    // ---------- Rate limit: 1 report per user per 5 minutes ----------
+    // ---------- Rate limit: 3 reports per 15-minute window, 30 s apart ----------
+    // windowStart = time of the first report in the current window; count = reports in it.
+    function windowOver() {
+      return resource == null
+        || request.time > resource.data.get('windowStart', timestamp.value(0)) + duration.value(15, 'm');
+    }
+
+    function nextInWindow() {
+      return request.resource.data.windowStart == resource.data.windowStart
+        && request.resource.data.count == resource.data.count + 1
+        && request.resource.data.count <= 3;
+    }
+
+    function startWindow() {
+      return request.resource.data.windowStart == request.time && request.resource.data.count == 1;
+    }
+
     match /limits/{uid} {
       allow read: if isUser(uid);
       allow create, update: if isUser(uid)
-        && request.resource.data.keys().hasOnly(['lastReportAt', 'lastReportId'])
+        && request.resource.data.keys().hasOnly(['lastReportAt', 'lastReportId', 'windowStart', 'count'])
         && request.resource.data.lastReportAt == request.time
         && request.resource.data.lastReportId is string
         // Only alongside creating that brand-new report, owned by this user.
         && !exists(/databases/$(database)/documents/reports/$(request.resource.data.lastReportId))
         && getAfter(/databases/$(database)/documents/reports/$(request.resource.data.lastReportId)).data.uid == request.auth.uid
-        && (resource == null || resource.data.lastReportAt < request.time - duration.value(5, 'm'));
+        // At least 30 s since the last report (also stops accidental double posts).
+        && (resource == null || request.time > resource.data.lastReportAt + duration.value(30, 's'))
+        && ((windowOver() && startWindow()) || (!windowOver() && nextInWindow()));
       allow delete: if false; // deleting it would reset the limit
     }
 

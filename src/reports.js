@@ -1,9 +1,11 @@
 import {
   collection, doc, query, where, orderBy, limit, onSnapshot,
-  writeBatch, serverTimestamp, increment, deleteDoc, getDoc, getDocs, Timestamp,
+  writeBatch, serverTimestamp, increment, deleteDoc, getDoc, getDocs, updateDoc, Timestamp,
 } from 'firebase/firestore';
 import { db, auth, NOTIFY_URL } from './firebase.js';
-import { REPORT_TTL_MS, NOTE_MAX, REPORT_TYPES, GONE_THRESHOLD } from './config.js';
+import {
+  REPORT_TTL_MS, NOTE_MAX, REPORT_TYPES, GONE_THRESHOLD, BURST_MAX, BURST_WINDOW_MS, MIN_GAP_MS, EDIT_WINDOW_MS,
+} from './config.js';
 
 const reportsCol = () => collection(db, 'reports');
 
@@ -21,6 +23,7 @@ function toReport(snap) {
     confirmCount: d.confirmCount || 0,
     lastConfirmedAt: d.lastConfirmedAt?.toMillis?.() ?? null,
     goneCount: d.goneCount || 0,
+    editedAt: d.editedAt?.toMillis?.() ?? null,
     lastGoneAt: d.lastGoneAt?.toMillis?.() ?? null,
     pending: snap.metadata.hasPendingWrites,
   };
@@ -55,21 +58,43 @@ export function isLive(report, now = Date.now()) {
   return !isExpired(report, now) && !isGone(report);
 }
 
-/** The rate-limit doc holds the time of this user's last report. */
-export async function getLastReportAt(uid) {
+/** This user's rate-limit state: { windowStart (Timestamp|null), count, lastReportAt (ms) }. */
+export async function getLimits(uid) {
   const snap = await getDoc(doc(db, 'limits', uid));
-  return snap.exists() ? snap.data().lastReportAt?.toMillis?.() ?? 0 : 0;
+  if (!snap.exists()) return { windowStart: null, count: 0, lastReportAt: 0 };
+  const d = snap.data();
+  return { windowStart: d.windowStart ?? null, count: d.count || 0, lastReportAt: d.lastReportAt?.toMillis?.() ?? 0 };
+}
+
+const windowOver = (lim, now) => !lim?.windowStart || now > lim.windowStart.toMillis() + BURST_WINDOW_MS;
+
+/** Earliest time (ms) the next report is allowed; 0 = now. Mirrors firestore.rules. */
+export function nextAllowedAt(lim, now = Date.now()) {
+  if (!lim || !lim.lastReportAt) return 0;
+  const gap = lim.lastReportAt + MIN_GAP_MS;
+  if (!windowOver(lim, now) && lim.count >= BURST_MAX) return Math.max(gap, lim.windowStart.toMillis() + BURST_WINDOW_MS + 1000);
+  return gap;
+}
+
+/** Why the user has to wait: 'gap' (30 s between reports) or 'burst' (3 per 15 min). */
+export function waitReason(lim, now = Date.now()) {
+  return !windowOver(lim, now) && lim?.count >= BURST_MAX ? 'burst' : 'gap';
+}
+
+/** Can the owner still fix this report? (rules: 10 min, nobody has voted yet) */
+export function isEditable(r, uid, now = Date.now()) {
+  return r.uid === uid && now - r.createdAt < EDIT_WINDOW_MS && !r.confirmCount && !r.goneCount && !r.pending;
 }
 
 /**
  * Creates a report and updates the user's rate-limit doc in one atomic batch.
- * firestore.rules rejects the whole batch if the last report was < 5 min ago.
+ * firestore.rules rejects the whole batch if it breaks the limit (3 per 15 min, 30 s apart).
  *
  * The write is applied locally right away; `committed` settles when the server
  * confirms (or rejects) it. Offline, that can take until the connection is back,
  * so callers shouldn't block the UI on it forever.
  */
-export function createReport({ type, note, lat, lng }) {
+export function createReport({ type, note, lat, lng, limits }) {
   const uid = auth.currentUser.uid;
   if (!REPORT_TYPES[type]) throw new Error('Pick what you saw.');
   const cleanNote = (note || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX);
@@ -86,7 +111,12 @@ export function createReport({ type, note, lat, lng }) {
     confirmCount: 0,
     goneCount: 0,
   });
-  batch.set(doc(db, 'limits', uid), { lastReportAt: serverTimestamp(), lastReportId: reportRef.id });
+  // Continue the current 15-minute window, or start a new one (the rules check this).
+  const now = Date.now();
+  const window = windowOver(limits, now)
+    ? { windowStart: serverTimestamp(), count: 1 }
+    : { windowStart: limits.windowStart, count: limits.count + 1 };
+  batch.set(doc(db, 'limits', uid), { lastReportAt: serverTimestamp(), lastReportId: reportRef.id, ...window });
   const committed = batch.commit().then(() => {
     notifyNearby(reportRef.id); // fire-and-forget, once the server has it
     return reportRef.id;
@@ -135,6 +165,18 @@ export async function devDeleteMyReports() {
   const snap = await getDocs(query(reportsCol(), where('uid', '==', auth.currentUser.uid)));
   await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
   return snap.size;
+}
+
+/** Owner fixes their report. Resolves when the server confirms. */
+export function updateReport(reportId, { type, note, lat, lng }) {
+  if (!REPORT_TYPES[type]) throw new Error('Pick what you saw.');
+  return updateDoc(doc(db, 'reports', reportId), {
+    type,
+    note: (note || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX),
+    lat: Number(lat.toFixed(6)),
+    lng: Number(lng.toFixed(6)),
+    editedAt: serverTimestamp(),
+  });
 }
 
 export function deleteReport(reportId) {

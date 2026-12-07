@@ -121,6 +121,24 @@ try {
   await sleep(2500);
   await shot(a, 'light-4-reported.png');
 
+  // Owner fixes a mistake (no new report, no rate limit)
+  await a.click('#status-main');
+  await a.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
+  check('owner sees Edit (10-minute window)', await visible(a, '#detail-edit'), await text(a, '#detail-edit'));
+  await a.click('#detail-edit');
+  await a.waitForSelector('#report-sheet[open]', { timeout: 5000 });
+  check('edit form is prefilled', (await text(a, '#report-title')) === 'Fix your report' && (await a.$eval('#note', (e) => e.value)) === 'White car by the main gate', await text(a, '#report-where'));
+  await a.$eval('#note', (e) => { e.value = ''; e.dispatchEvent(new Event('input')); });
+  await a.type('#note', 'White car, gate 2');
+  await clearToast(a);
+  await a.click('#report-submit');
+  check('owner can fix their report', await toastHas(a, 'Report updated'));
+  await a.click('#status-main');
+  await a.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
+  check('fixed note shows', /gate 2/.test(await text(a, '#detail-note')), await text(a, '#detail-note'));
+  await a.click('#detail-close');
+  await sleep(300);
+
   // "Choose on map instead"
   const box = await a.$eval('#report-btn', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, disabled: e.disabled }; });
   const hit = await a.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return e?.closest('button')?.id || e?.className?.baseVal || e?.className || e?.tagName; }, box);
@@ -148,11 +166,11 @@ try {
   check('map tap opens form with distance from campus', /from campus|On campus/.test(await text(a, '#report-where')), await text(a, '#report-where'));
   await pickTile(a, 'tickets');
   const cooldown = await a.$eval('#cooldown', (e) => (e.hidden ? '' : e.textContent));
-  check('5-minute cooldown shown in form', cooldown.includes('post again') && (await a.$eval('#report-submit', (e) => e.disabled)), cooldown);
+  check('30-second gap shown in form', cooldown.includes('post again') && (await a.$eval('#report-submit', (e) => e.disabled)), cooldown);
   await a.$eval('#report-submit', (e) => (e.disabled = false)); // bypass the UI: rules must still reject
   await a.click('#report-submit');
   await a.waitForFunction(() => !document.querySelector('#report-error').hidden, { timeout: 8000 }).catch(() => {});
-  check('server rules block 2nd report within 5 min', (await text(a, '#report-error')).includes('too fast'));
+  check('server rules block a 2nd report within 30 s', (await text(a, '#report-error')).includes('too fast'));
   await a.click('#report-cancel');
 
   // ---------- Bob: desktop, dark mode, walks near the report ----------
@@ -174,13 +192,26 @@ try {
   await b.click('#nearby-open');
   await b.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
   const detail = await text(b, '#detail');
-  check('tapping warning opens details (type, note, distance)', /Enforcement here now/.test(detail) && /main gate/.test(detail) && /from you/.test(detail), detail);
+  check('tapping warning opens details (type, note, distance)', /Enforcement here now/.test(detail) && /gate 2/.test(detail) && /from you/.test(detail), detail);
   check('details show time-left bar', await b.$eval('#detail-ttl', (e) => parseFloat(e.style.width) > 90));
   check('non-owner sees Still here + Gone, no Delete', (await visible(b, '#detail-here')) && (await visible(b, '#detail-gone')) && !(await visible(b, '#detail-delete')));
-  await sleep(500);
+  await b.click('#detail-close');
+  await sleep(300);
+
+  // Bob tries to report the same thing 55 m away: offered to confirm instead of a duplicate pin
+  const pinsBeforeDup = await pinCount(b);
+  await b.click('#report-btn');
+  await b.waitForSelector('#report-sheet[open]', { timeout: 15000 });
+  await pickTile(b, 'enforcement');
+  await b.click('#report-submit');
+  const dupAsked = await b.waitForSelector('#decide-sheet[open]', { timeout: 5000 }).then(() => true, () => false);
+  check('duplicate: "Already reported" prompt', dupAsked && /Already reported/.test(await text(b, '#decide-title')), await text(b, '#decide-body'));
+  await shot(b, 'dark-6b-duplicate.png');
   await clearToast(b);
-  await b.click('#detail-here');
-  check('"Still here" works', await toastHas(b, 'Thanks for confirming'));
+  await b.click('#decide-primary');
+  check('duplicate: confirming counts as "Still here"', await toastHas(b, 'Thanks for confirming'));
+  check('duplicate: no second pin', (await pinCount(b)) === pinsBeforeDup);
+  await b.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
   await b.waitForFunction(() => /1 still here/.test(document.querySelector('#detail-meta').textContent), { timeout: 5000 })
     .then(() => check('vote count updates live', true), () => check('vote count updates live', false));
   check('after voting: one vote only', (await b.$eval('#detail-here', (e) => e.disabled)) && !(await visible(b, '#detail-gone')), await text(b, '#detail-here'));
@@ -215,15 +246,25 @@ try {
   await b.click('#report-submit');
   check('second report (tickets) posts', await toastHas(b, 'Posted'));
   check('second pin appears', await waitPins(b, before + 1));
-  for (const voter of ['carol', 'erin']) {
-    await signInAs(b, U(voter));
-    await b.click('#status-main');
-    await b.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
-    await sleep(500);
-    await clearToast(b);
-    await b.click('#detail-gone');
-    check(`${voter} votes "Gone"`, await toastHas(b, 'marked as gone'));
-  }
+  // Carol uses the Gone button…
+  await signInAs(b, U('carol'));
+  await b.click('#status-main');
+  await b.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
+  await sleep(500);
+  await clearToast(b);
+  await b.click('#detail-gone');
+  check('carol votes "Gone"', await toastHas(b, 'marked as gone'));
+  // …Erin reports "Looks clear" right there and is offered to mark it gone.
+  await signInAs(b, U('erin'));
+  await b.click('#report-btn');
+  await b.waitForSelector('#report-sheet[open]', { timeout: 15000 });
+  await pickTile(b, 'clear');
+  await b.click('#report-submit');
+  const clearAsked = await b.waitForSelector('#decide-sheet[open]', { timeout: 5000 }).then(() => true, () => false);
+  check('"Looks clear" next to tickets: offered "Mark it gone"', clearAsked && /Mark it gone/.test(await text(b, '#decide-primary')), await text(b, '#decide-title'));
+  await clearToast(b);
+  await b.click('#decide-primary');
+  check('erin marks it gone', await toastHas(b, 'arked as gone'));
   check('2 "Gone" votes clear the report', await waitPins(b, before));
 
   // ---------- No connection: the post waits, then goes through ----------
@@ -280,7 +321,8 @@ try {
 }
 
 console.log('\n---- Console errors / warnings / failed requests ----');
-const noise = /channel\?VER=8|createReport failed: FirebaseError: PERMISSION_DENIED/; // expected: rate-limit bypass test
+// Expected noise: the rate-limit bypass test, and the dead-login test (token refresh 400 + "Session expired").
+const noise = /channel\?VER=8|createReport failed: FirebaseError: PERMISSION_DENIED|securetoken\.googleapis\.com\/v1\/token|status of 400|Session expired: auth\/invalid-refresh-token/;
 const real = logs.filter((l) => !noise.test(l));
 console.log(real.length ? real.join('\n') : '(none besides the expected rate-limit denial)');
 const failed = results.filter((r) => !r.ok).length;

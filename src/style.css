@@ -462,3 +462,15 @@ code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-
 .nearby-title { font-weight: 900; font-size: 16px; }
 .nearby-sub { font-size: 13px; opacity: 0.92; font-weight: 700; }
 .nearby .icon-btn { background: rgb(255 255 255 / 0.2); color: #fff; }
+
+/* ================= Decide prompt ================= */
+.decide-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+.decide-head h2 { font-size: 19px; margin-bottom: 4px; }
+.decide-icon {
+  flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: var(--c, var(--brand)); box-shadow: 0 6px 14px color-mix(in srgb, var(--c, var(--brand)) 40%, transparent);
+}
+.decide-actions { display: grid; gap: 8px; }
+.edit-note { margin-top: 10px; font-size: 13px; color: var(--ink-2); font-weight: 700; }
+/* While the decide prompt is up, hide the report form underneath (it stays open with its state). */
+body:has(#decide-sheet[open]) #report-sheet { visibility: hidden; }

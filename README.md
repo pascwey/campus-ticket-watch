@@ -18,7 +18,11 @@ A small Progressive Web App for RIT Kosovo students: report parking enforcement 
 - **Waze-style pins.** Each report is an icon bubble showing its age ("12m"), fading as it gets older.
 - **Live location and nearby warning.** Your blue dot updates as you move. While the app is open, a banner warns you when you're within 150 m of enforcement or tickets, and the phone vibrates.
 - **Push alerts** reach users whose chosen alert spot is within their radius of the report (250 m – 2 km, 500 m by default). Alerts arrive even when the app is closed.
-- **Limits:** one report per user every 5 minutes. Only the person who posted a report can delete it.
+- **Limits:** up to 3 reports per user every 15 minutes, at least 30 seconds apart. That's at most 12 an hour, but you can still react when an officer moves on. (This replaces the original "1 report every 5 minutes" rule.)
+- **No duplicate pins.** If the same thing was already reported within 75 m in the last 15 minutes, the app asks you to confirm that report ("Still here") instead of adding a second pin.
+- **"Looks clear" tidies up.** Reporting "Looks clear" right next to an active enforcement or tickets report offers to mark that report "Gone".
+- **Fix your mistakes.** For 10 minutes, until someone votes on it, you can change your report's type or note, or move the pin up to about 200 m.
+- **No links in notes**, so notes can't be used for spam. Only the person who posted a report can delete it.
 - **Can be installed** on a phone home screen and works offline (shows the last loaded state).
 
 > **Report the place, never names or photos of officers.**
@@ -60,12 +64,12 @@ All of it runs on free tiers with no credit card: Firebase **Spark** (Hosting, A
 
 | Path | Who can read | Who can write | What's in it |
 |---|---|---|---|
-| `reports/{id}` | signed-in users | create: yourself, max 1 per 5 min · delete: owner · update: one vote counter only | `uid, type, note, lat, lng, createdAt, confirmCount, lastConfirmedAt, goneCount, lastGoneAt` |
+| `reports/{id}` | signed-in users | create: yourself, 3 per 15 min, 30 s apart · delete: owner · update: one vote, or the owner's fix within 10 min | `uid, type, note, lat, lng, createdAt, confirmCount, lastConfirmedAt, goneCount, lastGoneAt` |
 | `reports/{id}/confirms/{uid}` | signed-in users | yourself, once, not on your own report | `at, vote` ("here" or "gone") |
-| `limits/{uid}` | owner | only together with creating a report | `lastReportAt, lastReportId` |
+| `limits/{uid}` | owner | only together with creating a report | `lastReportAt, lastReportId, windowStart, count` |
 | `subscribers/{uid}` | owner | owner | alert spot `lat, lng, geohash`, `radius`, FCM `tokens` |
 
-The rules are in [firestore.rules](firestore.rules) and tested in [tests/rules.test.mjs](tests/rules.test.mjs). The 5-minute limit is enforced by the rules, not only by the app: a report must be written in the same batch as `limits/{uid}`, and that write is refused if the previous report was less than 5 minutes ago.
+The rules are in [firestore.rules](firestore.rules) and tested in [tests/rules.test.mjs](tests/rules.test.mjs). The rate limit is enforced by the rules, not only by the app. A report must be written in the same batch as `limits/{uid}`, which keeps a 15-minute window (`windowStart` and `count`) and the time of the last report. The rules refuse a 4th report in the window, a report less than 30 seconds after the previous one, and any attempt to reset or fake the counter. Duplicate prompts are a convenience in the app; the hard limits are in the rules.
 
 **Expiry:** the app only queries and shows reports from the last 2 hours. Expired reports are deleted when `/api/notify` runs and once a day by a Vercel Cron job (`/api/cleanup`).
 

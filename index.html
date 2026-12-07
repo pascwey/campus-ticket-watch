@@ -104,6 +104,7 @@
       <div class="detail-actions">
         <button id="detail-here" class="btn vote here" type="button">Still here</button>
         <button id="detail-gone" class="btn vote gone" type="button">Gone</button>
+        <button id="detail-edit" class="btn" type="button">Edit</button>
         <button id="detail-delete" class="btn danger" type="button">Delete</button>
       </div>
     </section>
@@ -169,6 +170,23 @@
       </form>
     </dialog>
 
+    <!-- Small "what do you want to do?" prompt (duplicates, "Looks clear" next to a report) -->
+    <dialog id="decide-sheet" class="sheet decide" aria-labelledby="decide-title">
+      <span class="grabber" aria-hidden="true"></span>
+      <div class="decide-head">
+        <span id="decide-icon" class="decide-icon" aria-hidden="true"></span>
+        <div>
+          <h2 id="decide-title"></h2>
+          <p id="decide-body" class="muted small"></p>
+        </div>
+      </div>
+      <div class="decide-actions">
+        <button id="decide-primary" class="btn primary block" type="button"></button>
+        <button id="decide-secondary" class="btn block" type="button"></button>
+        <button id="decide-cancel" class="btn ghost block" type="button">Cancel</button>
+      </div>
+    </dialog>
+
     <!-- Alert settings -->
     <dialog id="alerts-sheet" class="sheet" aria-labelledby="alerts-title">
       <span class="grabber" aria-hidden="true"></span>
@@ -208,7 +226,8 @@
       <h2 id="account-title">Account</h2>
       <p class="muted small" id="account-name"></p>
       <ul class="facts small muted">
-        <li>One report every 5 minutes. Reports expire after 2 hours.</li>
+        <li>Up to 3 reports every 15 minutes, 30 seconds apart. Reports expire after 2 hours.</li>
+        <li>You can fix your own report for 10 minutes, until someone votes on it.</li>
         <li>Report the place, never names or photos of officers.</li>
         <li>Student project, not affiliated with RIT. Code under the MIT License. Map data © OpenStreetMap contributors.</li>
       </ul>

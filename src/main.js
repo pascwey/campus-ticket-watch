@@ -7,9 +7,11 @@ import * as loc from './location.js';
 import { registerServiceWorker } from './pwa.js';
 import { initAlertsPanel, alertsSignedIn, alertsSigningOut } from './alertsPanel.js';
 import {
-  CAMPUS, REPORT_TYPES, REPORT_TTL_MS, COOLDOWN_MS, FRESH_MS, NOTE_MAX, NEARBY_WARN_M, typeIcon,
+  CAMPUS, REPORT_TYPES, REPORT_TTL_MS, FRESH_MS, NOTE_MAX, NEARBY_WARN_M, typeIcon,
+  BURST_MAX, BURST_WINDOW_MS, EDIT_WINDOW_MS, EDIT_MAX_MOVE_M, DUPLICATE_RADIUS_M, DUPLICATE_WINDOW_MS,
 } from './config.js';
 import { $, el, toast, timeAgo, formatDuration, friendlyError } from './ui.js';
+import { Timestamp } from 'firebase/firestore';
 import {
   createMap, onMapTap, onUserPan, isInArea, setDraftPin, clearDraftPin, flyToCampus, flyTo, centerOn, setMe,
   upsertReportMarker, removeReportMarker, reportMarkerIds, setViewOffset,
@@ -20,7 +22,7 @@ const api = { ...authApi, ...reportsApi };
 let currentUser = null;
 let reports = [];            // reports from the last 2 h, newest first
 let unsubscribeReports = null;
-let lastReportAt = 0;        // ms; mirrors limits/{uid}.lastReportAt
+let limits = null;           // mirrors limits/{uid}: { windowStart, count, lastReportAt }
 let draft = null;            // { lat, lng, source: 'gps' | 'map', accuracy }
 let selectedId = null;
 let following = false;       // keep the map centred on the blue dot
@@ -76,6 +78,7 @@ loc.onPosition((p) => {
 
 onMapTap((latlng) => {
   if (!currentUser) return;
+  if (handleMoveTap(latlng)) return; // moving the pin of a report being fixed
   if (selectedId) return selectReport(null); // first tap just closes the details card
   hideHint();
   if (!isInArea(latlng)) return toast('Reports are limited to about 3 km around campus.');
@@ -154,7 +157,7 @@ function start() {
       centeredOnce = true;
       flyToCampus({ animate: false }); // open on RIT Kosovo, centred in the visible map
     }
-    api.getLastReportAt(user.uid).then((t) => (lastReportAt = t)).catch(() => {});
+    refreshLimits();
     alertsSignedIn(user);
     if (!(await checkSession())) return;
     // Show the blue dot right away if location was allowed before (no prompt).
@@ -252,6 +255,25 @@ async function reportHere() {
 }
 
 let cooldownTimer = null;
+let moving = null; // an edit waiting for the user to tap the pin's new spot
+
+async function refreshLimits() {
+  if (!currentUser) return;
+  try {
+    limits = await api.getLimits(currentUser.uid);
+  } catch {
+    /* offline: keep what we have */
+  }
+}
+
+/** Optimistic local update so the countdown is right even before the server answers. */
+function noteLocalPost() {
+  const now = Date.now();
+  const over = !limits?.windowStart || now > limits.windowStart.toMillis() + BURST_WINDOW_MS;
+  limits = over
+    ? { windowStart: Timestamp.fromMillis(now), count: 1, lastReportAt: now }
+    : { ...limits, count: limits.count + 1, lastReportAt: now };
+}
 
 function wireReportForm() {
   const sheet = $('#report-sheet');
@@ -262,8 +284,14 @@ function wireReportForm() {
   form.addEventListener('change', updateSubmitState);
   $('#report-cancel').addEventListener('click', () => sheet.close());
   $('#report-pick').addEventListener('click', () => {
-    sheet.close();
-    showHint('Tap the map where it is');
+    if (draft?.editId) {
+      moving = { ...draft, type: form.elements.type.value || draft.type, note: note.value };
+      sheet.close();
+      showHint('Tap the new spot (up to 200 m away)', 8000);
+    } else {
+      sheet.close();
+      showHint('Tap the map where it is');
+    }
   });
   sheet.addEventListener('close', () => {
     clearDraftPin();
@@ -275,39 +303,257 @@ function wireReportForm() {
     e.preventDefault();
     const type = form.elements.type.value;
     if (!type || !draft) return;
+    const text = note.value.slice(0, NOTE_MAX);
     const errorEl = $('#report-error');
     errorEl.hidden = true;
-    const submit = $('#report-submit');
-    submit.disabled = true;
-    submit.textContent = 'Posting…';
-    try {
-      const { committed } = api.createReport({ type, note: note.value.slice(0, NOTE_MAX), lat: draft.lat, lng: draft.lng });
-      const outcome = await confirmedOrPending(committed);
-      lastReportAt = Date.now();
-      sheet.close();
-      if (outcome === 'ok') {
-        toast('Posted. Students nearby will be alerted.');
-      } else {
-        // Saved on this device; Firestore sends it when the connection is back.
-        toast('Connection is slow or offline. Your report will post automatically.', 6000);
-        committed
-          .then(() => toast('Your report is posted. Students nearby will be alerted.'))
-          .catch((err) => {
-            console.error('createReport failed later:', err);
-            toast(`Your report couldn't be posted: ${friendlyError(err)}`, 7000);
-            api.getLastReportAt(currentUser.uid).then((t) => (lastReportAt = t)).catch(() => {});
-          });
-      }
-    } catch (err) {
-      console.error('createReport failed:', err);
-      errorEl.textContent = friendlyError(err);
+    if (/(https?:\/\/|www\.)/i.test(text)) {
+      errorEl.textContent = "Links aren't allowed in notes.";
       errorEl.hidden = false;
-      if (err.code === 'permission-denied') api.getLastReportAt(currentUser.uid).then((t) => (lastReportAt = t));
-    } finally {
-      submit.textContent = 'Post report';
-      updateSubmitState();
+      return;
     }
+    if (draft.editId) return saveEdit(type, text);
+
+    // Foolproofing: no duplicate pins, no "clear" next to an active report.
+    const decision = await checkBeforePosting(type, draft);
+    if (decision === 'done') return sheet.close();
+    if (decision === 'post') await postReport(type, text);
   });
+}
+
+/** Small prompt with up to two choices. Resolves 'primary', 'secondary' or null (cancel). */
+function decide({ type, title, body, primary, secondary }) {
+  const dlg = $('#decide-sheet');
+  const t = REPORT_TYPES[type];
+  $('#decide-icon').style.setProperty('--c', t ? t.color : 'var(--brand)');
+  $('#decide-icon').innerHTML = typeIcon(type, 24);
+  $('#decide-title').textContent = title;
+  $('#decide-body').textContent = body;
+  $('#decide-primary').textContent = primary;
+  $('#decide-secondary').textContent = secondary || '';
+  $('#decide-secondary').hidden = !secondary;
+  dlg.showModal();
+  return new Promise((resolve) => {
+    const handlers = {
+      primary: () => done('primary'),
+      secondary: () => done('secondary'),
+      cancel: () => done(null),
+    };
+    const onClose = () => { cleanup(); resolve(null); }; // Esc or backdrop
+    function cleanup() {
+      $('#decide-primary').removeEventListener('click', handlers.primary);
+      $('#decide-secondary').removeEventListener('click', handlers.secondary);
+      $('#decide-cancel').removeEventListener('click', handlers.cancel);
+      dlg.removeEventListener('close', onClose);
+    }
+    function done(v) {
+      cleanup();
+      dlg.close();
+      resolve(v);
+    }
+    $('#decide-primary').addEventListener('click', handlers.primary);
+    $('#decide-secondary').addEventListener('click', handlers.secondary);
+    $('#decide-cancel').addEventListener('click', handlers.cancel);
+    dlg.addEventListener('close', onClose);
+  });
+}
+
+/**
+ * Before posting: is this already on the map? Returns 'post', 'done' (handled another
+ * way, e.g. confirmed the existing report) or 'cancel'.
+ */
+async function checkBeforePosting(type, spot) {
+  const now = Date.now();
+  const uid = currentUser.uid;
+  const near = liveReports()
+    .map((r) => ({ r, d: loc.distanceM(spot, r) }))
+    .filter((x) => x.d <= DUPLICATE_RADIUS_M)
+    .sort((a, b) => a.d - b.d);
+
+  // 1. The same thing was reported here recently.
+  const same = near.find((x) => x.r.type === type && now - x.r.createdAt <= DUPLICATE_WINDOW_MS);
+  if (same) {
+    const { r, d } = same;
+    const t = REPORT_TYPES[type];
+    if (r.uid === uid) {
+      const canFix = api.isEditable(r, uid);
+      const choice = await decide({
+        type, title: 'You already reported this',
+        body: `Your report from ${timeAgo(r.createdAt)} is ${fmtDistance(d)} from here.${canFix ? ' You can fix it instead of posting again.' : ''}`,
+        primary: canFix ? 'Fix my report' : 'Show my report',
+      });
+      if (choice !== 'primary') return 'cancel';
+      $('#report-sheet').close();
+      if (canFix) startEdit(r);
+      else selectReport(r.id, { fly: true });
+      return 'done';
+    }
+    const voted = votes.get(r.id) || (await api.myVote(r.id).catch(() => null));
+    const choice = await decide({
+      type, title: 'Already reported',
+      body: `${t.label} was reported ${fmtDistance(d)} from here ${timeAgo(r.createdAt)}.` +
+        (voted ? ' You already voted on it.' : ' Confirm it instead of adding a second pin.'),
+      primary: voted ? 'Show it' : "Yes, it's still there",
+      secondary: 'Post a separate report',
+    });
+    if (choice === 'secondary') return 'post';
+    if (choice !== 'primary') return 'cancel';
+    $('#report-sheet').close();
+    if (!voted) {
+      try {
+        const outcome = await confirmedOrPending(api.voteReport(r.id, 'here'));
+        votes.set(r.id, 'here');
+        toast(outcome === 'ok' ? 'Thanks for confirming' : 'Connection is slow or offline. Your vote will be sent automatically.');
+      } catch (err) {
+        toast(friendlyError(err));
+      }
+    }
+    selectReport(r.id, { fly: true });
+    return 'done';
+  }
+
+  // 2. "Looks clear" right next to active enforcement or tickets: offer to mark it gone.
+  if (type === 'clear') {
+    const conflicts = near.filter((x) => x.r.type !== 'clear');
+    if (conflicts.length) {
+      const first = conflicts[0];
+      const t = REPORT_TYPES[first.r.type];
+      const many = conflicts.length > 1;
+      const choice = await decide({
+        type: first.r.type,
+        title: many ? `${conflicts.length} reports here` : `${t.short} reported here`,
+        body: `${t.label} was reported ${fmtDistance(first.d)} from here ${timeAgo(first.r.createdAt)}. If it's over, mark it gone so everyone sees the street is clear.`,
+        primary: many ? 'Mark them gone' : 'Mark it gone',
+        secondary: 'Just post "Looks clear"',
+      });
+      if (choice === 'secondary') return 'post';
+      if (choice !== 'primary') return 'cancel';
+      $('#report-sheet').close();
+      for (const { r } of conflicts) {
+        try {
+          if (r.uid === uid) {
+            await api.deleteReport(r.id); // your own report: just remove it
+            continue;
+          }
+          const mine = votes.get(r.id) || (await api.myVote(r.id).catch(() => null));
+          if (mine) continue; // one vote per person
+          await confirmedOrPending(api.voteReport(r.id, 'gone'));
+          votes.set(r.id, 'gone');
+        } catch (err) {
+          console.warn('mark gone failed', err);
+        }
+      }
+      toast('Thanks! Marked as gone.');
+      return 'done';
+    }
+  }
+  return 'post';
+}
+
+async function postReport(type, text) {
+  const sheet = $('#report-sheet');
+  const errorEl = $('#report-error');
+  const submit = $('#report-submit');
+  submit.disabled = true;
+  submit.textContent = 'Posting…';
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const { committed } = api.createReport({ type, note: text, lat: draft.lat, lng: draft.lng, limits });
+        const outcome = await confirmedOrPending(committed);
+        noteLocalPost();
+        sheet.close();
+        if (outcome === 'ok') {
+          toast('Posted. Students nearby will be alerted.');
+          refreshLimits();
+        } else {
+          // Saved on this device; Firestore sends it when the connection is back.
+          toast('Connection is slow or offline. Your report will post automatically.', 6000);
+          committed
+            .then(() => toast('Your report is posted. Students nearby will be alerted.'))
+            .catch((err) => {
+              console.error('createReport failed later:', err);
+              toast(`Your report couldn't be posted: ${friendlyError(err)}`, 7000);
+            })
+            .finally(refreshLimits);
+        }
+        return;
+      } catch (err) {
+        // Our view of the limit window can be a moment out of date (e.g. it just rolled
+        // over on the server). Refresh it and retry once if posting is actually allowed.
+        if (err.code === 'permission-denied' && attempt === 0) {
+          await refreshLimits();
+          if (api.nextAllowedAt(limits) <= Date.now()) continue;
+        }
+        throw err;
+      }
+    }
+  } catch (err) {
+    console.error('createReport failed:', err);
+    errorEl.textContent = friendlyError(err);
+    errorEl.hidden = false;
+    refreshLimits().then(updateSubmitState);
+  } finally {
+    submit.textContent = 'Post report';
+    updateSubmitState();
+  }
+}
+
+/** Owner opens their own report to fix it. */
+function startEdit(r) {
+  if (!api.isEditable(r, currentUser?.uid)) {
+    toast("This report can't be changed any more.");
+    return;
+  }
+  selectReport(null);
+  setDraftPin(r);
+  openReportForm({
+    lat: r.lat, lng: r.lng, source: 'edit', editId: r.id,
+    origin: { lat: r.lat, lng: r.lng }, createdAt: r.createdAt, type: r.type, note: r.note,
+  });
+}
+
+async function saveEdit(type, text) {
+  const sheet = $('#report-sheet');
+  const errorEl = $('#report-error');
+  const submit = $('#report-submit');
+  submit.disabled = true;
+  submit.textContent = 'Saving…';
+  try {
+    const committed = api.updateReport(draft.editId, { type, note: text, lat: draft.lat, lng: draft.lng });
+    const outcome = await confirmedOrPending(committed);
+    sheet.close();
+    if (outcome === 'ok') {
+      toast('Report updated');
+    } else {
+      toast('Connection is slow or offline. Your change will be saved automatically.', 6000);
+      committed.catch((err) => toast(`Your change couldn't be saved: ${friendlyError(err)}`, 7000));
+    }
+  } catch (err) {
+    console.error('updateReport failed:', err);
+    errorEl.textContent = err.code === 'permission-denied'
+      ? "This report can't be changed any more (10 minutes have passed, or someone already voted on it)."
+      : friendlyError(err);
+    errorEl.hidden = false;
+  } finally {
+    submit.textContent = 'Save changes';
+    updateSubmitState();
+  }
+}
+
+/** Map tap while moving a pin during an edit. Returns true if it handled the tap. */
+function handleMoveTap(latlng) {
+  if (!moving) return false;
+  const spot = { lat: latlng.lat, lng: latlng.lng };
+  if (!isInArea(spot) || loc.distanceM(spot, moving.origin) > EDIT_MAX_MOVE_M) {
+    toast('Too far. You can move it up to 200 m.');
+    return true;
+  }
+  const d = { ...moving, ...spot, moved: true };
+  moving = null;
+  hideHint();
+  setDraftPin(spot);
+  openReportForm(d);
+  return true;
 }
 
 function fmtDistance(m) {
@@ -316,16 +562,26 @@ function fmtDistance(m) {
 
 function openReportForm(d) {
   draft = d;
-  $('#report-form').reset();
-  $('#note-count').textContent = `0/${NOTE_MAX}`;
+  const form = $('#report-form');
+  form.reset();
+  if (d.type) form.elements.type.value = d.type;
+  $('#note').value = d.note || '';
+  $('#note-count').textContent = `${$('#note').value.length}/${NOTE_MAX}`;
   $('#report-error').hidden = true;
-  if (d.source === 'gps') {
+  const editing = Boolean(d.editId);
+  $('#report-title').textContent = editing ? 'Fix your report' : 'What do you see?';
+  if (editing) {
+    const left = EDIT_WINDOW_MS - (Date.now() - d.createdAt);
+    $('#report-where').textContent = `${d.moved ? 'Pin moved. ' : ''}You can fix it for ${formatDuration(left)} more.`;
+  } else if (d.source === 'gps') {
     $('#report-where').textContent = d.accuracy > 40 ? `At your location (±${Math.round(d.accuracy)} m).` : 'At your location.';
   } else {
     const m = loc.distanceM(d, CAMPUS);
     $('#report-where').textContent = m < 150 ? 'On campus.' : `${fmtDistance(m)} from campus.`;
   }
-  $('#report-pick').hidden = d.source !== 'gps';
+  $('#report-pick').hidden = !(d.source === 'gps' || editing);
+  $('#report-pick').textContent = editing ? 'Move pin' : 'Choose on map instead';
+  $('#report-submit').textContent = editing ? 'Save changes' : 'Post report';
   $('#report-sheet').showModal();
   updateSubmitState();
   clearInterval(cooldownTimer);
@@ -333,14 +589,22 @@ function openReportForm(d) {
 }
 
 function updateSubmitState() {
-  const left = lastReportAt + COOLDOWN_MS - Date.now();
-  const waiting = left > 0;
   const hasType = Boolean($('#report-form').elements.type.value);
+  if (draft?.editId) { // edits aren't rate-limited
+    $('#report-submit').disabled = !hasType;
+    $('#cooldown').hidden = true;
+    return;
+  }
+  const left = api.nextAllowedAt(limits) - Date.now();
+  const waiting = left > 0;
   $('#report-submit').disabled = waiting || !hasType;
   $('#cooldown').hidden = !waiting;
   if (waiting) {
     const s = Math.ceil(left / 1000);
-    $('#cooldown').textContent = `You can post again in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    const when = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    $('#cooldown').textContent = api.waitReason(limits) === 'burst'
+      ? `You've posted ${BURST_MAX} reports in 15 minutes. You can post again in ${when}.`
+      : `You can post again in ${when}.`;
   } else {
     clearInterval(cooldownTimer);
   }
@@ -490,6 +754,10 @@ let deleteArmedTimer = null;
 
 function wireDetail() {
   $('#detail-close').addEventListener('click', () => selectReport(null));
+  $('#detail-edit').addEventListener('click', () => {
+    const r = reports.find((x) => x.id === selectedId);
+    if (r) startEdit(r);
+  });
   document.addEventListener('keydown', (e) => e.key === 'Escape' && selectedId && selectReport(null));
   $('#detail-here').addEventListener('click', () => vote('here'));
   $('#detail-gone').addEventListener('click', () => vote('gone'));
@@ -606,4 +874,7 @@ function renderDetail() {
   here.hidden = mine || voted === 'gone';
   gone.hidden = mine || voted === 'here';
   $('#detail-delete').hidden = !mine;
+  const canFix = api.isEditable(r, currentUser?.uid);
+  $('#detail-edit').hidden = !canFix;
+  if (canFix) $('#detail-edit').textContent = `Edit · ${formatDuration(EDIT_WINDOW_MS - (Date.now() - r.createdAt))}`;
 }

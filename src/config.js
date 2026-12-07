@@ -12,7 +12,16 @@ export const CAMPUS = {
 export const AREA_BOUNDS = { minLat: 42.645, maxLat: 42.695, minLng: 21.157, maxLng: 21.227 };
 
 export const REPORT_TTL_MS = 2 * 60 * 60 * 1000; // reports expire after 2 hours
-export const COOLDOWN_MS = 5 * 60 * 1000;        // 1 report per user per 5 minutes
+// Rate limit (enforced in firestore.rules): 3 reports per 15-minute window, 30 s apart.
+export const BURST_MAX = 3;
+export const BURST_WINDOW_MS = 15 * 60 * 1000;
+export const MIN_GAP_MS = 30 * 1000;
+// Owners can fix their report (type, note, move ≤ ~200 m) for 10 minutes, until someone votes.
+export const EDIT_WINDOW_MS = 10 * 60 * 1000;
+export const EDIT_MAX_MOVE_M = 190;
+// A new report this close to a recent one of the same type is treated as a duplicate.
+export const DUPLICATE_RADIUS_M = 75;
+export const DUPLICATE_WINDOW_MS = 15 * 60 * 1000;
 export const FRESH_MS = 15 * 60 * 1000;          // pins pulse while this new
 export const NOTE_MAX = 80;
 export const GONE_THRESHOLD = 2;                 // "Gone" votes that clear a report early

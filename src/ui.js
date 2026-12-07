@@ -38,7 +38,7 @@ export function formatDuration(ms) {
 
 export function friendlyError(err) {
   const code = err?.code || '';
-  if (code === 'permission-denied') return 'Not allowed. You may be posting too fast (1 report per 5 minutes).';
+  if (code === 'permission-denied') return "Not allowed. You may be posting too fast (3 reports per 15 minutes, 30 seconds apart).";
   if (code === 'unavailable') return "You're offline. Try again when you have a connection.";
   if (code.startsWith('auth/')) return 'Sign-in failed: ' + code.replace('auth/', '').replaceAll('-', ' ');
   return err?.message || 'Something went wrong.';
