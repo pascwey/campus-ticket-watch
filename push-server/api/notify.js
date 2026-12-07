@@ -3,7 +3,8 @@
 // alert spot is within their chosen radius. Each report can notify only once.
 import { FieldValue } from 'firebase-admin/firestore';
 import { geohashQueryBounds, distanceBetween } from 'geofire-common';
-import { auth, db, messaging } from '../lib/firebase.js';
+import { db, messaging } from '../lib/firebase.js';
+import { idTokens } from '../lib/idtoken.js';
 import { HttpError, applyCors, cleanupExpired, MAX_ALERT_RADIUS_M, REPORT_TYPES } from '../lib/shared.js';
 
 const FRESH_MS = 10 * 60 * 1000;     // only brand-new reports can trigger alerts
@@ -46,7 +47,7 @@ async function verifyUser(req) {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
   if (!m) throw new HttpError(401, 'Missing ID token');
   try {
-    return (await auth.verifyIdToken(m[1])).uid;
+    return (await idTokens.verify(m[1])).uid;
   } catch {
     throw new HttpError(401, 'Invalid ID token');
   }

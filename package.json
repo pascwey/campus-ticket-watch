@@ -14,7 +14,8 @@
     "test:rules": "firebase emulators:exec --only firestore --project demo-ticket-watch \"node --test tests/rules.test.mjs\"",
     "deploy:rules": "firebase deploy --only firestore",
     "deploy:hosting": "npm run build && firebase deploy --only hosting",
-    "test:e2e": "node scripts/e2e.mjs"
+    "test:e2e": "node scripts/e2e.mjs",
+    "test:live": "node scripts/smoke-live.mjs"
   },
   "dependencies": {
     "@fontsource-variable/nunito": "5.3.0",

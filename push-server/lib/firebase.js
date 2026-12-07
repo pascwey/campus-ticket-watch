@@ -1,5 +1,4 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 
@@ -12,11 +11,14 @@ function credentials() {
 }
 
 // Local tests run against the Firestore emulator (never set on Vercel).
-const app = getApps()[0] || (process.env.FIRESTORE_EMULATOR_HOST
-  ? initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-ticket-watch' })
-  : initializeApp({ credential: cert(credentials()) }));
+const emulated = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const serviceAccount = emulated ? null : credentials();
+export const projectId = emulated ? process.env.GCLOUD_PROJECT || 'demo-ticket-watch' : serviceAccount.project_id;
 
-export const auth = getAuth(app);
+const app = getApps()[0] || (emulated
+  ? initializeApp({ projectId })
+  : initializeApp({ credential: cert(serviceAccount), projectId }));
+
 export const db = getFirestore(app);
 // messaging.send/sendEach use the FCM HTTP v1 API (projects/{id}/messages:send).
 export const messaging = getMessaging(app);

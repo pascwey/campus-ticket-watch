@@ -6,7 +6,8 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { geohashForLocation } from 'geofire-common';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Set FIRESTORE_EMULATOR_HOST (tests must not touch a real project)');
-const { db, auth, messaging } = await import('../lib/firebase.js');
+const { db, messaging } = await import('../lib/firebase.js');
+const { idTokens } = await import('../lib/idtoken.js');
 const { default: handler } = await import('../api/notify.js');
 
 const CAMPUS = { lat: 42.6703704, lng: 21.1922821 };
@@ -22,7 +23,7 @@ messaging.sendEach = async (msgs) => ({
     return { success: true };
   }),
 });
-auth.verifyIdToken = async (t) => ({ uid: t }); // the "token" is just the uid in tests
+idTokens.verify = async (t) => ({ uid: t }); // the "token" is just the uid in tests
 
 async function clear() {
   const cols = ['reports', 'subscribers'];
