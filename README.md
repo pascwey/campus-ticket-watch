@@ -146,5 +146,9 @@ Gjin Morina, Leon Pllana and Pascal Cuni, for the Free and Open Source Culture c
 
 ## License
 
-Code: [MIT](LICENSE).
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the ODbL. Vector tiles: [OpenFreeMap](https://openfreemap.org) and [© OpenMapTiles](https://www.openmaptiles.org/). The fallback raster tiles come from the OpenStreetMap Foundation's tile server, under its [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). Libraries: [Leaflet](https://leafletjs.com) (BSD-2-Clause) and [MapLibre GL JS](https://maplibre.org) (BSD-3-Clause).
+This is an open resource with two licenses:
+
+- **Code:** [MIT License](LICENSE). Use, change and share it freely.
+- **Guide and documentation** (the student guide in [docs/](docs/), this README): [Creative Commons Attribution 4.0 (CC BY 4.0)](docs/LICENSE.md). Share and adapt them for any purpose, as long as you credit Gjin Morina, Leon Pllana and Pascal Cuni.
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the ODbL. Vector tiles: [OpenFreeMap](https://openfreemap.org) and [© OpenMapTiles](https://www.openmaptiles.org/). The fallback raster tiles come from the OpenStreetMap Foundation's tile server, under its [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). Libraries: [Leaflet](https://leafletjs.com) (BSD-2-Clause) and [MapLibre GL JS](https://maplibre.org) (BSD-3-Clause). Font: [Nunito](https://fonts.google.com/specimen/Nunito) (SIL Open Font License).
