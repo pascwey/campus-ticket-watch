@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ticket Watch Student Guide</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap">
+<style>
+/* One A4 page, printed. Single light look on purpose (paper). App palette; colour only for meaning. */
+@page { size: A4; margin: 0; }
+:root {
+  --ink: #1b1830; --ink-2: #4f4b66; --line: #e3e0ec; --paper: #ffffff; --soft: #f4f2fa;
+  --brand: #5b4cf5; --brand-2: #7a52f2; --brand-ink: #4436d8; --brand-soft: #ece9ff;
+  --red: #d92d20; --amber: #e08a00; --green: #12a150; --blue: #2f7bf6;
+  --red-text: #b42318; --amber-text: #8f5600; --green-text: #0b7a3b;
+  --red-soft: #fdeceb; --amber-soft: #fdf3e2; --green-soft: #e6f5ec;
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 210mm; height: 297mm; background: var(--paper); color: var(--ink); }
+body { font: 700 8.6pt/1.38 "Nunito", ui-rounded, "Segoe UI", sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { width: 210mm; height: 297mm; padding: 9mm 10mm 7mm; display: flex; flex-direction: column; gap: 4.2mm; overflow: hidden; }
+b, strong { font-weight: 900; }
+.path { background: var(--soft); border-radius: 1.2mm; padding: 0 1mm; white-space: nowrap; font-weight: 900; }
+
+/* ---------- Header ---------- */
+.head {
+  display: grid; grid-template-columns: 1fr auto; gap: 6mm; align-items: center;
+  padding: 5mm 6mm; border-radius: 5mm; color: #fff;
+  background: linear-gradient(135deg, #7a52f2, #5b4cf5 55%, #4436d8);
+}
+.head .kicker { font-size: 8pt; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.9; }
+.head h1 { font-size: 25pt; line-height: 1.02; font-weight: 900; letter-spacing: -0.01em; margin: 1mm 0 1.6mm; }
+.head p { font-size: 9.6pt; max-width: 132mm; opacity: 0.96; }
+.qr { display: grid; justify-items: center; gap: 1.2mm; }
+.qr img { width: 30mm; height: 30mm; background: #fff; border-radius: 2.5mm; padding: 1.5mm; }
+.qr span { font-size: 8.2pt; font-weight: 900; }
+
+/* ---------- Grid ---------- */
+.grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4.5mm; flex: 1; min-height: 0; }
+.col { display: flex; flex-direction: column; gap: 3.2mm; min-width: 0; }
+.card { border: 0.35mm solid var(--line); border-radius: 4mm; padding: 2.9mm 3.6mm; display: flex; flex-direction: column; gap: 2mm; }
+.card h2 { font-size: 11.2pt; font-weight: 900; display: flex; align-items: center; gap: 1.8mm; }
+.card h2 .n { width: 5.2mm; height: 5.2mm; border-radius: 50%; display: grid; place-items: center; font-size: 7.5pt; color: #fff; background: var(--brand); flex: none; }
+.muted { color: var(--ink-2); }
+ol, ul { list-style: none; display: flex; flex-direction: column; gap: 1.3mm; }
+ol { counter-reset: s; }
+ol > li { counter-increment: s; display: grid; grid-template-columns: 4.2mm 1fr; gap: 1.6mm; }
+ol > li::before {
+  content: counter(s); width: 4.2mm; height: 4.2mm; border-radius: 50%; display: grid; place-items: center;
+  font-size: 6.6pt; color: var(--brand-ink); background: var(--brand-soft); margin-top: 0.3mm;
+}
+ul > li { display: grid; grid-template-columns: 2.2mm 1fr; gap: 1.6mm; }
+ul > li::before { content: ""; width: 1.5mm; height: 1.5mm; border-radius: 50%; background: var(--brand); margin-top: 1.5mm; }
+.sub { font-size: 7.4pt; font-weight: 900; letter-spacing: 0.09em; text-transform: uppercase; color: var(--brand-ink); margin-top: 0.6mm; }
+.callout { border-radius: 2.5mm; padding: 2mm 2.6mm; background: var(--brand-soft); }
+.callout.rule { background: var(--red-soft); color: var(--red-text); }
+
+/* ---------- Pin legend (drawn like the app) ---------- */
+.legend { display: flex; flex-direction: column; gap: 1.6mm; }
+.row { display: grid; grid-template-columns: 9.5mm 1fr; gap: 2.2mm; align-items: center; border-radius: 2.5mm; padding: 1.4mm 2mm 1.4mm 1.2mm; }
+.row.red { background: var(--red-soft); } .row.amber { background: var(--amber-soft); } .row.green { background: var(--green-soft); }
+.row.plain { background: var(--soft); }
+.row b { display: block; font-size: 9pt; }
+.row b.r { color: var(--red-text); } .row b.a { color: var(--amber-text); } .row b.g { color: var(--green-text); }
+.pinbox { display: grid; place-items: center; height: 10mm; }
+.pin { position: relative; width: 8mm; height: 9.6mm; display: flex; justify-content: center; }
+.pin-head {
+  position: relative; z-index: 1; width: 7mm; height: 7mm; border-radius: 50%; display: grid; place-items: center;
+  color: #fff; background: var(--c); box-shadow: 0 0 0 0.55mm #fff, 0 0.6mm 1.6mm rgb(0 0 0 / 0.25);
+}
+.pin::after {
+  content: ""; position: absolute; left: 50%; top: 6.1mm; width: 2.3mm; height: 2.3mm; translate: -50% 0; rotate: 45deg;
+  background: var(--c); box-shadow: 0.5mm 0.5mm 0 0 #fff; border-bottom-right-radius: 0.7mm;
+}
+.pin-head svg { width: 3.8mm; height: 3.8mm; }
+.age { position: absolute; z-index: 2; left: 5.2mm; top: -1.2mm; font-size: 5.6pt; line-height: 1; padding: 0.5mm 1mm; border-radius: 2mm; background: var(--ink); color: #fff; white-space: nowrap; }
+.ring { position: absolute; inset: -1.1mm; border-radius: 50%; border: 0.5mm solid var(--c); opacity: 0.45; }
+.faded { opacity: 0.55; }
+.me { width: 4.4mm; height: 4.4mm; border-radius: 50%; background: var(--blue); border: 0.7mm solid #fff; box-shadow: 0 0 0 1.8mm rgb(47 123 246 / 0.22); }
+.cap { width: 7.4mm; height: 7.4mm; border-radius: 2.3mm; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, var(--brand-2), var(--brand)); rotate: -6deg; }
+.cap svg { width: 4.4mm; height: 4.4mm; }
+
+/* ---------- Votes / tags ---------- */
+.tags { display: flex; flex-direction: column; gap: 1.5mm; }
+.tagline { display: grid; grid-template-columns: 17mm 1fr; gap: 2mm; align-items: start; }
+.tag { justify-self: start; font-size: 7.2pt; font-weight: 900; color: #fff; padding: 0.4mm 1.8mm; border-radius: 2mm; background: var(--t); white-space: nowrap; }
+
+/* ---------- Limits table ---------- */
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+td { padding: 1mm 0; border-bottom: 0.3mm solid var(--line); vertical-align: top; }
+td.v { text-align: right; font-weight: 900; color: var(--brand-ink); white-space: nowrap; padding-left: 2mm; }
+tr:last-child td { border-bottom: 0; }
+
+/* ---------- Data strip ---------- */
+.data { display: grid; grid-template-columns: auto repeat(4, 1fr); gap: 3mm; align-items: center; padding: 2.4mm 3.6mm; border-radius: 3.5mm; background: var(--brand-soft); font-size: 7.8pt; }
+.data .lbl { font-size: 7.4pt; font-weight: 900; letter-spacing: 0.09em; text-transform: uppercase; color: var(--brand-ink); white-space: nowrap; }
+.data span:not(.lbl) { display: grid; grid-template-columns: 2mm 1fr; gap: 1.3mm; }
+.data span:not(.lbl)::before { content: ""; width: 1.5mm; height: 1.5mm; border-radius: 50%; background: var(--brand); margin-top: 1.3mm; }
+
+/* ---------- Footer ---------- */
+.foot { display: flex; justify-content: space-between; gap: 4mm; font-size: 7.2pt; color: var(--ink-2); border-top: 0.35mm solid var(--line); padding-top: 2.2mm; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="head">
+    <div>
+      <div class="kicker">Ticket Watch · RIT Kosovo · Student guide</div>
+      <h1>Know before you park.</h1>
+      <p>Students report parking enforcement around campus on a live map. Everyone nearby gets a notification, and every report disappears after 2 hours.</p>
+    </div>
+    <div class="qr">
+      <img src="data:image/png;base64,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nvfOb3UeV/i5573zlfO4ws89752vnMeV3+p57/Az53EF+F2e985XzuPKV573zpfO48pXnvfOb9QAAAAwqQEAAGBSAwAAwKQGAACASQ0AAACTGgAAACY1AAAATGoAAACY1AAAADCpAQAAYFIDAADApAYAAIBJDQAAAJMaAAAAJjUAAABMagAAAJjUAAAAMKkBAABgUgMAAMCkBgAAgEkNAAAAkxoAAAAmNQAAAExqAAAAmNQAAAAwqQEAAGDSn/BXOo8rX3neO185jytfed47XzqPK/zM89750nlcgf/mPK585Xnv/FbnceUrz3vnK+dx5UvPe+cr53EF/ime9w4/0wAAADCpAQAAYFIDAADApAYAAIBJDQAAAJMaAAAAJjUAAABMagAAAJjUAAAAMKkBAABgUgMAAMCkBgAAgEkNAAAAkxoAAAAmNQAAAExqAAAAmNQAAAAwqQEAAGBSAwAAwKQGAACASQ0AAACTGgAAACY1AAAATGoAAACY1AAAADCpAQAAYNKfwKjzuPKl573zlfO48pXnvfOV87jypee9w9/lPK585XnvfOU8rnzpee/8Rudx5SvPe+e3et47v9V5XPmNnvfOV87jypee9w4/0wAAADCpAQAAYFIDAADApAYAAIBJDQAAAJMaAAAAJjUAAABMagAAAJjUAAAAMKkBAABgUgMAAMCkBgAAgEkNAAAAkxoAAAAmNQAAAExqAAAAmNQAAAAwqQEAAGBSAwAAwKQGAACASQ0AAACTGgAAACY1AAAATGoAAACY1AAAADCpAQAAYNKfwD/I8975rc7jylee985XzuMKP3ceV36r573zlee98xs9750vnceV3+h573zlPK7AP8V5XPmtzuPKV573zm/UAAAAMKkBAABgUgMAAMCkBgAAgEkNAAAAkxoAAAAmNQAAAExqAAAAmNQAAAAwqQEAAGBSAwAAwKQGAACASQ0AAACTGgAAACY1AAAATGoAAACY1AAAADCpAQAAYFIDAADApAYAAIBJDQAAAJMaAAAAJjUAAABMagAAAJjUAAAAMKkBAABgUgMAAMCkP/nFnvfOb/W8d/i7PO8dfuZ573zpPK78Rs9750vnceU3et478E/xvHf4ufO48pXzuAL/BA0AAACTGgAAACY1AAAATGoAAACY1AAAADCpAQAAYFIDAADApAYAAIBJDQAAAJMaAAAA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" alt="QR code">
+      <span>campus-ticket-watch.web.app</span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- ===== Column 1 ===== -->
+    <div class="col">
+      <section class="card">
+        <h2><span class="n">1</span>Get set up</h2>
+        <div class="sub">iPhone (iOS 16.4+)</div>
+        <ol>
+          <li><span>Scan the QR code, open it in <b>Safari</b>.</span></li>
+          <li><span>Tap <b>Share → Add to Home Screen</b>, then open the new icon.</span></li>
+          <li><span><b>Continue with Google</b>. First time: enter your Google email and password.</span></li>
+          <li><span>Tap the bell, switch <b>Alerts</b> on, tap <b>Allow</b>.</span></li>
+        </ol>
+        <div class="sub">Android</div>
+        <ol>
+          <li><span>Scan the QR code, open it in <b>Chrome</b>.</span></li>
+          <li><span><b>Continue with Google</b>, then bell → <b>Alerts</b> on → <b>Allow</b>.</span></li>
+        </ol>
+        <p class="callout">Allow <b>location</b> when asked: it places your reports and warns you near enforcement.</p>
+      </section>
+
+      <section class="card">
+        <h2><span class="n">2</span>Notifications</h2>
+        <ul>
+          <li><span>Default: reports within <b>500 m of campus</b>. Change it under the bell: <b>250 m · 500 m · 1 km · 2 km</b>, around <b>Campus</b>, <b>Map center</b> or <b>My location</b>.</span></li>
+          <li><span>Only <b style="color: var(--red-text)">red</b> and <b style="color: var(--amber-text)">amber</b> reports notify. Never <b style="color: var(--green-text)">green</b> ones, never your own.</span></li>
+          <li><span>At most <b>1 per minute</b>. Works with the app closed (iPhone: home-screen app only).</span></li>
+          <li><span>App open? A banner warns you within <b>150 m</b> of red or amber pins.</span></li>
+        </ul>
+      </section>
+    </div>
+
+    <!-- ===== Column 2 ===== -->
+    <div class="col">
+      <section class="card">
+        <h2><span class="n">3</span>Read the map</h2>
+        <div class="legend">
+          <div class="row red">
+            <span class="pinbox"><span class="pin" style="--c: var(--red)"><span class="pin-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6l-7-3Z"/></svg></span></span></span>
+            <span><b class="r">Enforcement here now</b>Someone is checking cars right now.</span>
+          </div>
+          <div class="row amber">
+            <span class="pinbox"><span class="pin" style="--c: var(--amber)"><span class="pin-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4Z"/><path d="M9.5 9.5h5M9.5 12h5M9.5 14.5h3"/></svg></span></span></span>
+            <span><b class="a">Tickets on cars</b>Tickets were handed out here recently.</span>
+          </div>
+          <div class="row green">
+            <span class="pinbox"><span class="pin" style="--c: var(--green)"><span class="pin-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 12.5 4 4L18.5 7.5"/></svg></span></span></span>
+            <span><b class="g">Looks clear</b>Checked, no enforcement. Never notifies.</span>
+          </div>
+          <div class="row plain">
+            <span class="pinbox"><span class="pin" style="--c: var(--red)"><span class="ring"></span><span class="pin-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6l-7-3Z"/></svg></span><span class="age">4m</span></span></span>
+            <span><b>Badge = age</b>Pulses for 15 min. Faded after 1 h, gone after 2 h.</span>
+          </div>
+          <div class="row plain">
+            <span class="pinbox"><span class="cap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5 12 5l10 4.5L12 14 2 9.5Z"/><path d="M6 11.6V16c0 1.3 2.7 3 6 3s6-1.7 6-3v-4.4"/></svg></span></span>
+            <span><b>RIT Kosovo</b>Map opens on campus. Top chip: reports within 600 m.</span>
+          </div>
+          <div class="row plain">
+            <span class="pinbox"><span class="me"></span></span>
+            <span><b>You</b>Live location, only on your screen.</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span class="n">4</span>Report in two taps</h2>
+        <ol>
+          <li><span>Tap the violet <b>+ Report</b> (uses your location), or tap a spot on the map.</span></li>
+          <li><span>Pick <b style="color: var(--red-text)">Enforcement</b>, <b style="color: var(--amber-text)">Tickets</b> or <b style="color: var(--green-text)">Looks clear</b>, add an optional note (80 characters, no links), <b>Post</b>.</span></li>
+        </ol>
+        <p class="callout rule"><b>Report the place, never names or photos of officers.</b> No photo uploads, and your name is never shown.</p>
+      </section>
+    </div>
+
+    <!-- ===== Column 3 ===== -->
+    <div class="col">
+      <section class="card">
+        <h2><span class="n">5</span>Keep it accurate</h2>
+        <div class="tags">
+          <div class="tagline"><span class="tag" style="--t: #0b7a3b">Still here</span><span>Tap a pin to confirm it. One vote per person.</span></div>
+          <div class="tagline"><span class="tag" style="--t: #615c78">Gone</span><span>2 "Gone" votes remove a report early. No admins: everyone keeps it honest.</span></div>
+          <div class="tagline"><span class="tag" style="--t: #5b4cf5">Duplicate</span><span>Same thing within 75 m in 15 min? Confirm it instead of a 2nd pin.</span></div>
+          <div class="tagline"><span class="tag" style="--t: #0b7a3b">Clear</span><span>"Looks clear" next to a red/amber pin offers to mark it gone.</span></div>
+          <div class="tagline"><span class="tag" style="--t: #5b4cf5">Edit</span><span>Fix your report for 10 min (type, note, move ≤ 200 m) until someone votes.</span></div>
+          <div class="tagline"><span class="tag" style="--t: #b42318">Delete</span><span>Your own report, any time.</span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span class="n">6</span>Limits</h2>
+        <table>
+          <tr><td>Lifetime</td><td class="v">2 hours</td></tr>
+          <tr><td>Per person</td><td class="v">3 / 15 min, 30 s apart</td></tr>
+          <tr><td>Area</td><td class="v">~3 km around campus</td></tr>
+          <tr><td>Note</td><td class="v">80 chars, no links</td></tr>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2><span class="n">7</span>Quick fixes</h2>
+        <ul>
+          <li><span><b>"Location is turned off"</b> on iPhone: Settings → Privacy &amp; Security → Location Services <b>On</b> → Safari Websites → <b>While Using</b>. Then reopen the app.</span></li>
+          <li><span><b>No notifications:</b> use the home-screen app, check Settings → Notifications, turn off Focus.</span></li>
+          <li><span><b>Sign-in loop:</b> delete the home-screen icon and add it again.</span></li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
+  <div class="data">
+    <span class="lbl">Your data</span>
+    <span>Google sign-in only stops spam. Your name is never shown.</span>
+    <span>Reports hold a place, a type and a note, deleted after 2 h.</span>
+    <span>Your alert area and settings are private to you.</span>
+    <span>No photos, no tracking: your live location stays on your phone.</span>
+  </div>
+
+  <footer class="foot">
+    <span>Free and open source (MIT License) · Map data © OpenStreetMap contributors · Tiles: OpenFreeMap</span>
+    <span>Student project · not affiliated with RIT</span>
+  </footer>
+</div>
+</body>
+</html>
