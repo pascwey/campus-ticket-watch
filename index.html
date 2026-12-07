@@ -144,7 +144,7 @@
       <form id="report-form">
         <span class="grabber" aria-hidden="true"></span>
         <div class="sheet-head">
-          <h2 id="report-title">What do you see?</h2>
+          <h2 id="report-title" tabindex="-1" autofocus>What do you see?</h2>
           <p class="muted small"><span id="report-where"></span> <button id="report-pick" class="link-btn" type="button">Choose on map instead</button></p>
         </div>
         <fieldset class="tiles">
@@ -176,7 +176,7 @@
       <div class="decide-head">
         <span id="decide-icon" class="decide-icon" aria-hidden="true"></span>
         <div>
-          <h2 id="decide-title"></h2>
+          <h2 id="decide-title" tabindex="-1" autofocus></h2>
           <p id="decide-body" class="muted small"></p>
         </div>
       </div>
@@ -192,7 +192,7 @@
       <span class="grabber" aria-hidden="true"></span>
       <div class="row-between">
         <div>
-          <h2 id="alerts-title">Alerts</h2>
+          <h2 id="alerts-title" tabindex="-1" autofocus>Alerts</h2>
           <p id="alerts-status" class="muted small"></p>
         </div>
         <button id="alerts-toggle" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="alerts-title">
@@ -223,7 +223,7 @@
     <!-- Account -->
     <dialog id="account-sheet" class="sheet" aria-labelledby="account-title">
       <span class="grabber" aria-hidden="true"></span>
-      <h2 id="account-title">Account</h2>
+      <h2 id="account-title" tabindex="-1" autofocus>Account</h2>
       <p class="muted small" id="account-name"></p>
       <ul class="facts small muted">
         <li>Up to 3 reports every 15 minutes, 30 seconds apart. Reports expire after 2 hours.</li>

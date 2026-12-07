@@ -5,6 +5,7 @@ import * as authApi from './auth.js';
 import * as reportsApi from './reports.js';
 import * as loc from './location.js';
 import { registerServiceWorker } from './pwa.js';
+import { makeSwipeable } from './swipe.js';
 import { initAlertsPanel, alertsSignedIn, alertsSigningOut } from './alertsPanel.js';
 import {
   CAMPUS, REPORT_TYPES, REPORT_TTL_MS, FRESH_MS, NOTE_MAX, NEARBY_WARN_M, typeIcon,
@@ -14,7 +15,7 @@ import { $, el, toast, timeAgo, formatDuration, friendlyError } from './ui.js';
 import { Timestamp } from 'firebase/firestore';
 import {
   createMap, onMapTap, onUserPan, isInArea, setDraftPin, clearDraftPin, flyToCampus, flyTo, centerOn, setMe,
-  upsertReportMarker, removeReportMarker, reportMarkerIds, setViewOffset,
+  upsertReportMarker, removeReportMarker, reportMarkerIds, setViewOffset, getMap,
 } from './map.js';
 
 const api = { ...authApi, ...reportsApi };
@@ -36,6 +37,21 @@ const CAMPUS_WATCH_M = 600; // the top chip summarises reports this close to cam
 createMap($('#map'));
 for (const el of document.querySelectorAll('.tile-icon')) el.innerHTML = typeIcon(el.dataset.type, 26);
 
+// Until the user moves the map themselves, keep RIT Kosovo centred in the visible area
+// even when the bottom panel changes height (e.g. report cards load a moment later).
+let autoCentered = false;
+let recentering = false;
+let lastOffset = null;
+function centerCampusAuto() {
+  recentering = true;
+  flyToCampus({ animate: false });
+  recentering = false;
+  autoCentered = true;
+}
+getMap().on('movestart', () => {
+  if (!recentering) autoCentered = false;
+});
+
 const goCampus = () => {
   following = false;
   flyToCampus();
@@ -51,7 +67,10 @@ function syncPanel() {
   const wide = matchMedia('(min-width: 760px)').matches;
   document.documentElement.style.setProperty('--panel-h', `${wide ? 0 : h}px`);
   const topH = $('.top').getBoundingClientRect().bottom;
-  setViewOffset(wide ? 0 : (h - topH) / 2);
+  const offset = wide ? 0 : Math.round((h - topH) / 2);
+  setViewOffset(offset);
+  if (autoCentered && lastOffset !== null && offset !== lastOffset) centerCampusAuto();
+  lastOffset = offset;
 }
 const panelObserver = new ResizeObserver(syncPanel);
 panelObserver.observe($('#status'));
@@ -106,6 +125,7 @@ function start() {
   wireDetail();
   wireNearby();
   initAlertsPanel({ onAlertTap: (id) => selectReport(id, { fly: true }) });
+  wireHandles();
   $('#report-btn').addEventListener('click', reportHere);
   $('#status-main').addEventListener('click', () => {
     const latest = liveReports()[0];
@@ -155,7 +175,7 @@ function start() {
     syncPanel();
     if (!centeredOnce && !pendingDeepLink) {
       centeredOnce = true;
-      flyToCampus({ animate: false }); // open on RIT Kosovo, centred in the visible map
+      centerCampusAuto(); // open on RIT Kosovo, centred in the visible map
     }
     refreshLimits();
     alertsSignedIn(user);
@@ -321,7 +341,7 @@ function wireReportForm() {
 }
 
 /** Small prompt with up to two choices. Resolves 'primary', 'secondary' or null (cancel). */
-function decide({ type, title, body, primary, secondary }) {
+function decide({ type, title, body, primary, secondary, danger = false }) {
   const dlg = $('#decide-sheet');
   const t = REPORT_TYPES[type];
   $('#decide-icon').style.setProperty('--c', t ? t.color : 'var(--brand)');
@@ -331,6 +351,7 @@ function decide({ type, title, body, primary, secondary }) {
   $('#decide-primary').textContent = primary;
   $('#decide-secondary').textContent = secondary || '';
   $('#decide-secondary').hidden = !secondary;
+  $('#decide-primary').classList.toggle('danger-fill', danger);
   dlg.showModal();
   return new Promise((resolve) => {
     const handlers = {
@@ -750,7 +771,6 @@ function checkNearby() {
 }
 
 // ---------------- Details card ----------------
-let deleteArmedTimer = null;
 
 function wireDetail() {
   $('#detail-close').addEventListener('click', () => selectReport(null));
@@ -763,23 +783,25 @@ function wireDetail() {
   $('#detail-gone').addEventListener('click', () => vote('gone'));
 
   $('#detail-delete').addEventListener('click', async () => {
+    const id = selectedId;
+    const r = reports.find((x) => x.id === id);
+    if (!r) return;
+    const choice = await decide({
+      type: r.type, title: 'Delete your report?',
+      body: 'It disappears from the map for everyone.',
+      primary: 'Delete report', danger: true,
+    });
+    if (choice !== 'primary') return;
     const btn = $('#detail-delete');
-    if (!btn.classList.contains('armed')) {
-      btn.classList.add('armed');
-      btn.textContent = 'Tap again to delete';
-      clearTimeout(deleteArmedTimer);
-      deleteArmedTimer = setTimeout(disarmDelete, 3000);
-      return;
-    }
-    disarmDelete();
     btn.disabled = true;
     try {
-      await api.deleteReport(selectedId);
-      selectReport(null);
-      toast('Report deleted');
+      const outcome = await confirmedOrPending(api.deleteReport(id));
+      if (selectedId === id) selectReport(null);
+      toast(outcome === 'ok' ? 'Report deleted' : 'Connection is slow or offline. It will be deleted automatically.');
     } catch (err) {
-      btn.disabled = false;
       toast(friendlyError(err));
+    } finally {
+      btn.disabled = false; // was left disabled after a delete, breaking the next one
     }
   });
 }
@@ -815,10 +837,26 @@ async function vote(kind) {
 }
 
 function disarmDelete() {
-  clearTimeout(deleteArmedTimer);
-  const btn = $('#detail-delete');
-  btn.classList.remove('armed');
-  btn.textContent = 'Delete';
+  $('#detail-delete').disabled = false;
+}
+
+/** Grab handles: drag down to close dialogs/details; drag or tap to fold the report cards. */
+function wireHandles() {
+  for (const id of ['report-sheet', 'alerts-sheet', 'account-sheet', 'decide-sheet']) {
+    const dlg = $('#' + id);
+    makeSwipeable(dlg, dlg.querySelector('.grabber'), { onDown: () => dlg.close() });
+  }
+  makeSwipeable($('#detail'), $('#detail .grabber'), { onDown: () => selectReport(null) });
+  const status = $('#status');
+  const fold = (on) => {
+    status.classList.toggle('collapsed', on);
+    syncPanel();
+  };
+  makeSwipeable(status, status.querySelector('.grabber'), {
+    onDown: () => fold(true),
+    onUp: () => fold(false),
+    onTap: () => fold(!status.classList.contains('collapsed')),
+  });
 }
 
 function selectReport(id, { fly = false } = {}) {

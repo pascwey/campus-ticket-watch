@@ -55,6 +55,20 @@ const signInAs = async (p, who) => {
   await sleep(1200);
 };
 const pickTile = (p, type) => p.click(`.tile:has(input[value="${type}"])`);
+const confirmDelete = async (p) => {
+  await p.click('#detail-delete');
+  await p.waitForSelector('#decide-sheet[open]', { timeout: 5000 });
+  await clearToast(p);
+  await p.click('#decide-primary');
+};
+async function dragHandle(p, sel, dy) {
+  const box = await p.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await p.mouse.move(box.x, box.y);
+  await p.mouse.down();
+  for (let i = 1; i <= 8; i++) await p.mouse.move(box.x, box.y + (dy * i) / 8);
+  await p.mouse.up();
+  await sleep(300);
+}
 
 await waitForServer();
 const browser = await puppeteer.launch({
@@ -102,6 +116,8 @@ try {
   await a.click('#report-btn');
   await a.waitForSelector('#report-sheet[open]', { timeout: 15000 });
   check('Report button opens form at my location', (await text(a, '#report-where')).includes('At your location'), await text(a, '#report-where'));
+  check('form opens with nothing pre-selected (focus on the title)', await a.evaluate(() =>
+    document.activeElement?.id === 'report-title' && !document.querySelector('#report-form input[name="type"]:checked')));
   check('form has 3 big type tiles with icons', (await a.$$eval('.tile .tile-icon svg', (e) => e.length)) === 3);
   check('form shows officer-privacy reminder', (await text(a, '#report-sheet .reminder')).includes('never names or photos of officers'));
   check('post disabled until a type is picked', await a.$eval('#report-submit', (e) => e.disabled));
@@ -227,14 +243,24 @@ try {
   check('alerts: default 500 m around campus', await b.$eval('[data-radius="500"]', (e) => e.getAttribute('aria-checked') === 'true'));
   await b.click('#alerts-close');
 
+  // Grab handles actually work
+  await b.click('#alerts-btn');
+  await b.waitForSelector('#alerts-sheet[open]');
+  await sleep(300);
+  await dragHandle(b, '#alerts-sheet .grabber', 160);
+  check('dragging a dialog handle down closes it', !(await b.$('#alerts-sheet[open]')));
+  await dragHandle(b, '#status .grabber', 0); // a tap
+  check('tapping the panel handle folds the report cards', await b.$eval('#status', (e) => e.classList.contains('collapsed')));
+  await dragHandle(b, '#status .grabber', 0);
+  check('tapping again unfolds them', await b.$eval('#status', (e) => !e.classList.contains('collapsed')));
+
   // ---------- Alice deletes (two taps) ----------
   await a.click('#status-main');
   await a.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
   check('owner sees "Your report" + Delete only', /Your report/.test(await text(a, '#detail-meta')) && (await visible(a, '#detail-delete')) && !(await visible(a, '#detail-here')));
   await shot(a, 'light-7-own-detail.png');
-  await a.click('#detail-delete');
-  await a.click('#detail-delete');
-  check('owner can delete', await toastHas(a, 'Report deleted'));
+  await confirmDelete(a);
+  check('owner can delete (with confirmation)', await toastHas(a, 'Report deleted'));
   check('deletion syncs to other users', await waitPins(b, before));
 
   // ---------- "Gone": Dave reports, Carol + Erin say it's gone ----------
@@ -300,6 +326,20 @@ try {
   const backToSignIn = await b.waitForFunction(() => !document.querySelector('#signin').hidden, { timeout: 10000 }).then(() => true, () => false);
   check('dead login: Report signs you out instead of hanging', backToSignIn);
   check('dead login: clear message shown', /session expired/i.test(await text(b, '#signin-error')), await text(b, '#signin-error'));
+
+  // ---------- Alice deletes a SECOND report in the same session ----------
+  await a.bringToFront();
+  await a.click('#report-btn');
+  await a.waitForSelector('#report-sheet[open]', { timeout: 15000 });
+  await pickTile(a, 'tickets');
+  await clearToast(a);
+  await a.click('#report-submit');
+  await toastHas(a, 'Posted', 15000);
+  await a.click('#status-main');
+  await a.waitForFunction(() => !document.querySelector('#detail').hidden, { timeout: 5000 });
+  check('second own report: Delete button usable', await a.$eval('#detail-delete', (e) => !e.disabled && !e.hidden));
+  await confirmDelete(a);
+  check('second delete in the same session works', await toastHas(a, 'Report deleted'));
 
   const sw = await a.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL || null);
   check('service worker registered', Boolean(sw));

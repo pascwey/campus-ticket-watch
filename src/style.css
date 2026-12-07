@@ -228,7 +228,21 @@ code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-
   .panel { left: 16px; right: auto; bottom: 16px; width: 400px; border-radius: var(--r-xl); padding-bottom: 14px; }
   .float-col { bottom: 24px; }
 }
-.grabber { display: block; width: 40px; height: 5px; margin: 0 auto 6px; border-radius: 999px; background: var(--line); }
+/* Grab handle: a full-width strip you can drag (the bar is drawn inside it). */
+.grabber {
+  position: relative; display: block; height: 24px; margin: -8px 0 2px;
+  cursor: grab; touch-action: none; user-select: none;
+}
+.grabber::before {
+  content: ""; position: absolute; left: 50%; top: 9px; translate: -50% 0;
+  width: 44px; height: 5px; border-radius: 999px; background: var(--line);
+}
+.grabber:active { cursor: grabbing; }
+.grabber:active::before { background: var(--ink-3); }
+.panel.collapsed .report-list { display: none; }
+/* Titles take the initial focus in dialogs, so no control looks pre-selected. */
+h2[tabindex="-1"]:focus { outline: none; }
+.btn.primary.danger-fill { background: var(--danger); box-shadow: 0 8px 20px color-mix(in srgb, var(--danger) 35%, transparent); }
 
 .panel-head {
   width: 100%; display: flex; align-items: center; gap: 12px;
@@ -425,7 +439,6 @@ code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-
 .btn.danger { color: var(--danger); }
 .btn.block { width: 100%; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
-.btn.armed { background: var(--danger); border-color: var(--danger); color: #fff; }
 
 /* ================= Toast / hint / nearby ================= */
 .toast {
