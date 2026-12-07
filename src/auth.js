@@ -7,16 +7,18 @@ import {
   signOut as fbSignOut,
 } from 'firebase/auth';
 import { auth } from './firebase.js';
-import { isIOS, isStandalone } from './pwa.js';
+import { isStandalone } from './pwa.js';
 
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: 'select_account' });
 
-// Installed iOS web apps can't open popups reliably, so they use a redirect.
-const isStandaloneIOS = isIOS && isStandalone;
+// Installed (home-screen) apps can't rely on popups, so they use a redirect. This works
+// because authDomain is the app's own domain (campus-ticket-watch.web.app), so Safari's
+// and Chrome's storage partitioning don't lose the sign-in on the way back.
+const useRedirect = isStandalone;
 
 export async function signIn() {
-  if (isStandaloneIOS) return signInWithRedirect(auth, provider);
+  if (useRedirect) return signInWithRedirect(auth, provider);
   try {
     await signInWithPopup(auth, provider);
   } catch (err) {
@@ -71,6 +73,13 @@ export function signOut() {
 }
 
 export function watchAuth(callback) {
-  getRedirectResult(auth).catch((err) => console.warn('Redirect sign-in failed:', err.code));
+  getRedirectResult(auth).catch((err) => {
+    console.warn('Redirect sign-in failed:', err.code);
+    const box = document.querySelector('#signin-error');
+    if (box) {
+      box.textContent = `Sign-in didn't complete (${(err.code || 'unknown').replace('auth/', '')}). Please try again.`;
+      box.hidden = false;
+    }
+  });
   return onAuthStateChanged(auth, callback);
 }
