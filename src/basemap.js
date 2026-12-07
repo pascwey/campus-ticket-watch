@@ -210,6 +210,7 @@ const VectorLayer = L.Layer.extend({
   onAdd(map) {
     this._el = L.DomUtil.create('div', 'vector-base');
     map.getPane('tilePane').appendChild(this._el);
+    this._size();
     this._place();
     const c = map.getCenter();
     const { maplibregl } = this.options;
@@ -221,6 +222,10 @@ const VectorLayer = L.Layer.extend({
       interactive: false,
       attributionControl: false,
       fadeDuration: 0,
+      // iPhones are 3x displays: drawing the map at 2x cuts the pixels per frame by
+      // 2.25x and still looks sharp. Biggest single win for smooth panning.
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      renderWorldCopies: false,
     });
     this.ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('vector style load timed out')), 25000); // generous for slow mobile data
@@ -239,11 +244,15 @@ const VectorLayer = L.Layer.extend({
     this._el.remove();
   },
 
-  // Keep the canvas pinned to the viewport while Leaflet's map pane moves.
-  _place() {
+  // Size only changes on resize (setting it every frame forced a page re-layout).
+  _size() {
     const size = this._map.getSize();
     this._el.style.width = `${size.x}px`;
     this._el.style.height = `${size.y}px`;
+  },
+
+  // Keep the canvas pinned to the viewport while Leaflet's map pane moves (transform only).
+  _place() {
     L.DomUtil.setPosition(this._el, this._map.containerPointToLayerPoint([0, 0]));
   },
 
@@ -265,6 +274,7 @@ const VectorLayer = L.Layer.extend({
   },
 
   _resize() {
+    this._size();
     this._place();
     this._gl.resize();
     this._sync();

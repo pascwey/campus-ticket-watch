@@ -4,7 +4,7 @@ import { isConfigured } from './firebase.js';
 import * as authApi from './auth.js';
 import * as reportsApi from './reports.js';
 import * as loc from './location.js';
-import { registerServiceWorker } from './pwa.js';
+import { registerServiceWorker, isIOS } from './pwa.js';
 import { makeSwipeable } from './swipe.js';
 import { initAlertsPanel, alertsSignedIn, alertsSigningOut } from './alertsPanel.js';
 import {
@@ -84,7 +84,8 @@ $('#locate-btn').addEventListener('click', async () => {
     setMe(p);
     centerOn(p);
   } catch (err) {
-    toast(err.message);
+    if (err.code === 'denied') showLocationHelp();
+    else toast(err.message);
   }
 });
 onUserPan(() => (following = false));
@@ -267,7 +268,8 @@ async function reportHere() {
     setDraftPin(p);
     openReportForm({ lat: p.lat, lng: p.lng, accuracy: p.accuracy, source: 'gps' });
   } catch (err) {
-    showHint(`${err.message} Tap the map where it is.`);
+    if (err.code === 'denied') showLocationHelp({ reporting: true });
+    else showHint(`${err.message} Tap the map where it is.`);
   } finally {
     btn.disabled = false;
     label.textContent = 'Report';
@@ -340,12 +342,50 @@ function wireReportForm() {
   });
 }
 
+const PIN_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+
+/**
+ * Location was refused without a prompt: the phone/browser blocks it for this site.
+ * Show exactly where to turn it on, and offer tapping the map instead.
+ */
+async function showLocationHelp({ reporting = false } = {}) {
+  const android = /android/i.test(navigator.userAgent);
+  const steps = isIOS
+    ? [
+        'Your iPhone is blocking location for websites, so Ticket Watch can’t ask.',
+        '1. Settings → Privacy & Security → Location Services: make sure it’s On.',
+        '2. In that list, tap Safari Websites → While Using the App.',
+        '3. Settings → Apps → Safari → Location → Ask (older iPhones: Settings → Safari → Location).',
+        '4. Close Ticket Watch completely and open it again.',
+      ]
+    : android
+      ? [
+          'Your phone is blocking location for this site.',
+          '1. Phone Settings → Location: make sure it’s On.',
+          '2. In Chrome, tap ⋮ → Settings → Site settings → Location, and allow campus-ticket-watch.web.app.',
+          '   Installed app: long-press its icon → App info → Permissions → Location → Allow.',
+          '3. Reload Ticket Watch.',
+        ]
+      : [
+          'Your browser is blocking location for this site.',
+          '1. Click the icon left of the address bar → Site settings → Location → Allow.',
+          '2. Reload the page.',
+        ];
+  const choice = await decide({
+    icon: PIN_ICON,
+    title: 'Location is turned off',
+    body: steps.join('\n') + (reporting ? '\n\nYou can still report by tapping the map where it is.' : ''),
+    primary: reporting ? 'Tap the map instead' : 'OK',
+  });
+  if (choice === 'primary' && reporting) showHint('Tap the map where it is');
+}
+
 /** Small prompt with up to two choices. Resolves 'primary', 'secondary' or null (cancel). */
-function decide({ type, title, body, primary, secondary, danger = false }) {
+function decide({ type, icon, title, body, primary, secondary, danger = false }) {
   const dlg = $('#decide-sheet');
   const t = REPORT_TYPES[type];
   $('#decide-icon').style.setProperty('--c', t ? t.color : 'var(--brand)');
-  $('#decide-icon').innerHTML = typeIcon(type, 24);
+  $('#decide-icon').innerHTML = icon || typeIcon(type, 24);
   $('#decide-title').textContent = title;
   $('#decide-body').textContent = body;
   $('#decide-primary').textContent = primary;

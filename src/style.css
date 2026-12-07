@@ -487,3 +487,13 @@ h2[tabindex="-1"]:focus { outline: none; }
 .edit-note { margin-top: 10px; font-size: 13px; color: var(--ink-2); font-weight: 700; }
 /* While the decide prompt is up, hide the report form underneath (it stays open with its state). */
 body:has(#decide-sheet[open]) #report-sheet { visibility: hidden; }
+
+/* ================= Performance ================= */
+/* Floating chrome on its own GPU layers: panning the map never repaints it. */
+.top, .float-col, .panel, .nearby, .toast, .hint { will-change: transform; transform: translateZ(0); }
+.vector-base { will-change: transform; }
+/* No double-tap-zoom delay on controls; no text-selection callouts on long-press. */
+button, .tile, .rcard, .seg { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* The Report button's halo pulses a few times, then rests (saves battery). */
+.fab-ring { animation-iteration-count: 4; }
+#decide-body { white-space: pre-line; }

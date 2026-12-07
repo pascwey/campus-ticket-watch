@@ -327,6 +327,23 @@ try {
   check('dead login: Report signs you out instead of hanging', backToSignIn);
   check('dead login: clear message shown', /session expired/i.test(await text(b, '#signin-error')), await text(b, '#signin-error'));
 
+  // ---------- Location blocked: clear help instead of a bare "denied" ----------
+  const ctxC = await browser.createBrowserContext();
+  await ctxC.overridePermissions(ORIGIN, []); // location NOT allowed
+  const c = await ctxC.newPage();
+  watch(c, 'nogps');
+  await c.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true });
+  await c.goto(URL, { waitUntil: 'networkidle2' });
+  await signInAs(c, U('nogps'));
+  await c.click('#report-btn');
+  const helped = await c.waitForSelector('#decide-sheet[open]', { timeout: 15000 }).then(() => true, () => false);
+  check('location blocked: help dialog appears', helped && /Location is turned off/.test(await text(c, '#decide-title')), (await text(c, '#decide-body')).slice(0, 90));
+  await shot(c, 'light-9-location-help.png');
+  await c.click('#decide-primary');
+  await sleep(300);
+  check('location blocked: offers tapping the map instead', await visible(c, '#hint'), await text(c, '#hint'));
+  await ctxC.close();
+
   // ---------- Alice deletes a SECOND report in the same session ----------
   await a.bringToFront();
   await a.click('#report-btn');

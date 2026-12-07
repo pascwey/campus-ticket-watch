@@ -64,7 +64,7 @@ export function getPosition() {
   const recent = lastPosition(watchId !== null ? 5 * 60000 : 15000);
   if (recent) return Promise.resolve(recent);
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) return reject(new Error('Location is not available in this browser.'));
+    if (!('geolocation' in navigator)) return reject(Object.assign(new Error('Location is not available in this browser.'), { code: 'unsupported' }));
     navigator.geolocation.getCurrentPosition(
       (p) => {
         const pos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, at: Date.now() };
@@ -72,7 +72,7 @@ export function getPosition() {
         resolve(pos);
       },
       (err) => {
-        if (err.code === 1) return reject(new Error('Location permission was denied.'));
+        if (err.code === 1) return reject(Object.assign(new Error('Location is turned off for this app.'), { code: 'denied' }));
         const stale = lastPosition(10 * 60000); // better than nothing if a fresh fix times out
         if (stale) resolve(stale);
         else reject(new Error('Could not get your location.'));
