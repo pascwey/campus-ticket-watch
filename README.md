@@ -140,6 +140,10 @@ Then set `VITE_NOTIFY_URL=https://<your-vercel-app>.vercel.app/api/notify` in `.
 - Everything you post disappears after 2 hours.
 - The app is for avoiding parking tickets, not for harassing anyone. **Report the place, never names or photos of officers.**
 
+## Team
+
+Gjin Morina, Leon Pllana and Pascal Cuni, for the Free and Open Source Culture course at RIT Kosovo.
+
 ## License
 
 Code: [MIT](LICENSE).

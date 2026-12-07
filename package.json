@@ -15,7 +15,8 @@
     "deploy:rules": "firebase deploy --only firestore",
     "deploy:hosting": "npm run build && firebase deploy --only hosting",
     "test:e2e": "node scripts/e2e.mjs",
-    "test:live": "node scripts/smoke-live.mjs"
+    "test:live": "node scripts/smoke-live.mjs",
+    "guide": "node scripts/render-guide.mjs"
   },
   "dependencies": {
     "@fontsource-variable/nunito": "5.3.0",
