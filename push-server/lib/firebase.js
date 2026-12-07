@@ -11,7 +11,10 @@ function credentials() {
   return JSON.parse(Buffer.from(b64, 'base64').toString('utf8'));
 }
 
-const app = getApps()[0] || initializeApp({ credential: cert(credentials()) });
+// Local tests run against the Firestore emulator (never set on Vercel).
+const app = getApps()[0] || (process.env.FIRESTORE_EMULATOR_HOST
+  ? initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-ticket-watch' })
+  : initializeApp({ credential: cert(credentials()) }));
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);

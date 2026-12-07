@@ -18,6 +18,8 @@ A small Progressive Web App for RIT Kosovo students: report parking enforcement 
 - **Waze-style pins.** Each report is an icon bubble showing its age ("12m"), fading as it gets older.
 - **Live location and nearby warning.** Your blue dot updates as you move. While the app is open, a banner warns you when you're within 150 m of enforcement or tickets, and the phone vibrates.
 - **Push alerts** reach users whose chosen alert spot is within their radius of the report (250 m – 2 km, 500 m by default). Alerts arrive even when the app is closed.
+- **Calm alerts:** "Looks clear" shows on the map but doesn't buzz anyone, and each person gets at most one alert per minute. That matters when a whole class is testing at once.
+- **Community-moderated, like Waze:** there are no admins. Two "Gone" votes remove any report, whether it's outdated or just silly.
 - **Limits:** up to 3 reports per user every 15 minutes, at least 30 seconds apart. That's at most 12 an hour, but you can still react when an officer moves on. (This replaces the original "1 report every 5 minutes" rule.)
 - **No duplicate pins.** If the same thing was already reported within 75 m in the last 15 minutes, the app asks you to confirm that report ("Still here") instead of adding a second pin.
 - **"Looks clear" tidies up.** Reporting "Looks clear" right next to an active enforcement or tickets report offers to mark that report "Gone".
@@ -96,6 +98,8 @@ You need Node.js 20+, the Firebase CLI (`npm i -g firebase-tools`) and the Verce
 npm install
 npm run dev:emulators   # starts Auth + Firestore emulators and the app at http://localhost:5173
 npm run test:rules      # runs the security-rules tests
+npm run test:e2e        # full Chrome test with simulated GPS (needs dev:emulators running)
+# push server logic (emulator running): cd push-server && FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-push-test npm test
 ```
 
 In emulator mode you can sign in from the browser console with `__ctwDevSignIn('alice')`.

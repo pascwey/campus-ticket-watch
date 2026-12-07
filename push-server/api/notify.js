@@ -6,7 +6,9 @@ import { geohashQueryBounds, distanceBetween } from 'geofire-common';
 import { auth, db, messaging } from '../lib/firebase.js';
 import { HttpError, applyCors, cleanupExpired, MAX_ALERT_RADIUS_M, REPORT_TYPES } from '../lib/shared.js';
 
-const FRESH_MS = 10 * 60 * 1000; // only brand-new reports can trigger alerts
+const FRESH_MS = 10 * 60 * 1000;     // only brand-new reports can trigger alerts
+const PUSH_GAP_MS = 60 * 1000;       // at most one alert per person per minute (no buzz storms)
+const SILENT_TYPES = new Set(['clear']); // "Looks clear" shows on the map but doesn't buzz phones
 const DEAD_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token',
@@ -28,6 +30,7 @@ export default async function handler(req, res) {
 
     const report = await claimReport(reportId, uid);
     if (!report) return res.status(200).json({ sent: 0, alreadyNotified: true });
+    if (SILENT_TYPES.has(report.type)) return res.status(200).json({ sent: 0, silent: true });
 
     const result = await sendAlerts(reportId, report);
     cleanupExpired(db, { limit: 20 }).catch((err) => console.warn('cleanup failed', err));
@@ -64,7 +67,7 @@ function claimReport(reportId, uid) {
   });
 }
 
-async function findRecipients(report) {
+export async function findRecipients(report) {
   const center = [report.lat, report.lng];
   const bounds = geohashQueryBounds(center, MAX_ALERT_RADIUS_M);
   const snaps = await Promise.all(
@@ -78,6 +81,7 @@ async function findRecipients(report) {
       if (doc.id === report.uid || recipients.has(doc.id)) continue; // don't alert the reporter
       const s = doc.data();
       if (!Array.isArray(s.tokens) || s.tokens.length === 0) continue;
+      if (s.lastPushAt && Date.now() - s.lastPushAt.toMillis() < PUSH_GAP_MS) continue; // alerted a moment ago
       const meters = distanceBetween([s.lat, s.lng], center) * 1000;
       if (meters <= s.radius) recipients.set(doc.id, { tokens: s.tokens, meters });
     }
@@ -85,7 +89,7 @@ async function findRecipients(report) {
   return recipients;
 }
 
-async function sendAlerts(reportId, report) {
+export async function sendAlerts(reportId, report) {
   const recipients = await findRecipients(report);
   const t = REPORT_TYPES[report.type] || REPORT_TYPES.enforcement;
 
@@ -107,10 +111,14 @@ async function sendAlerts(reportId, report) {
 
   let sent = 0;
   const dead = new Map(); // uid -> [tokens]
+  const alerted = new Set(); // uids that got at least one push
   for (let i = 0; i < messages.length; i += 500) {
     const batch = await messaging.sendEach(messages.slice(i, i + 500));
     batch.responses.forEach((r, j) => {
-      if (r.success) return sent++;
+      if (r.success) {
+        alerted.add(owners[i + j][0]);
+        return sent++;
+      }
       const code = r.error?.code;
       if (DEAD_TOKEN_CODES.has(code)) {
         const [uid, token] = owners[i + j];
@@ -119,6 +127,14 @@ async function sendAlerts(reportId, report) {
         console.warn('FCM send failed:', code, r.error?.message);
       }
     });
+  }
+
+  // Remember when each person was alerted (for the one-per-minute limit).
+  const stamp = [...alerted];
+  for (let i = 0; i < stamp.length; i += 400) {
+    const batch = db.batch();
+    stamp.slice(i, i + 400).forEach((uid) => batch.update(db.collection('subscribers').doc(uid), { lastPushAt: FieldValue.serverTimestamp() }));
+    await batch.commit().catch((err) => console.warn('lastPushAt update failed', err));
   }
 
   // Forget tokens that FCM says are gone (uninstalled, permission revoked, etc.).
