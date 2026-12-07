@@ -7,15 +7,16 @@ import {
   signOut as fbSignOut,
 } from 'firebase/auth';
 import { auth } from './firebase.js';
-import { isStandalone } from './pwa.js';
+import { isIOS, isStandalone } from './pwa.js';
 
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: 'select_account' });
 
-// Installed (home-screen) apps can't rely on popups, so they use a redirect. This works
-// because authDomain is the app's own domain (campus-ticket-watch.web.app), so Safari's
-// and Chrome's storage partitioning don't lose the sign-in on the way back.
-const useRedirect = isStandalone;
+// Installed Android apps use a redirect (same storage as the app, authDomain is the
+// app's own domain). Installed iPhone apps must NOT redirect: iOS opens Google's page
+// in a separate in-app browser with its own storage, so the login never reaches the
+// app. A popup keeps a link back to the app, so iPhone tries that first.
+const useRedirect = isStandalone && !isIOS;
 
 export async function signIn() {
   if (useRedirect) return signInWithRedirect(auth, provider);
