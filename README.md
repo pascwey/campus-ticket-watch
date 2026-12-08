@@ -4,7 +4,7 @@ A small Progressive Web App for RIT Kosovo students: report parking enforcement 
 
 *Student project, not affiliated with or endorsed by RIT.*
 
-**Live app:** _coming soon — will be `https://<project-id>.web.app`_
+**Live app:** https://campus-ticket-watch.web.app · **Student guide:** [one-page PDF](docs/Ticket-Watch-Student-Guide.pdf)
 
 ## Features
 
