@@ -1,5 +1,11 @@
 # Campus Ticket Watch
 
+[![Content: CC BY 4.0](https://img.shields.io/badge/content-CC%20BY%204.0-ef9421.svg)](docs/LICENSE.md)
+[![Code: MIT](https://img.shields.io/badge/code-MIT-5b4cf5.svg)](LICENSE)
+[![Live app](https://img.shields.io/badge/live-campus--ticket--watch.web.app-12a150.svg)](https://campus-ticket-watch.web.app)
+
+**An open resource:** the guide and documentation are licensed under [Creative Commons Attribution 4.0 (CC BY 4.0)](docs/LICENSE.md), and the code under the [MIT License](LICENSE). Use it, adapt it and share it; just credit the authors.
+
 A small Progressive Web App for RIT Kosovo students: report parking enforcement near campus on a map, and get a push alert when someone reports it near you.
 
 *Student project, not affiliated with or endorsed by RIT.*

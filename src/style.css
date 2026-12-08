@@ -497,3 +497,4 @@ button, .tile, .rcard, .seg { touch-action: manipulation; -webkit-user-select: n
 /* The Report button's halo pulses a few times, then rests (saves battery). */
 .fab-ring { animation-iteration-count: 4; }
 #decide-body { white-space: pre-line; }
+.facts a { color: var(--brand-ink); font-weight: 800; word-break: break-word; }
